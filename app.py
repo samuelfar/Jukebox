@@ -1,0 +1,522 @@
+import os
+import glob
+import json
+import time
+import queue
+import random
+import threading
+import subprocess
+from flask import Flask, render_template, request, jsonify, send_from_directory
+from werkzeug.utils import secure_filename
+
+app = Flask(__name__)
+
+# ================= CONFIGURAÇÕES DO SISTEMA =================
+SENHA_ADMIN = "1977"
+
+BASE_DIR = os.path.expanduser("~/orelhao")
+MIDIAS_DIR = os.path.join(BASE_DIR, "midias")
+CATALOGO_FILE = os.path.join(BASE_DIR, "catalogo.json")
+CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
+os.makedirs(MIDIAS_DIR, exist_ok=True)
+
+CONFIG_PADRAO = {
+    "interromper_ao_trocar_modo": False,
+    "auto_dj_jukebox": True,
+    "interromper_auto_dj": False,
+    "timeout_download": 180,
+    "bg_image": "",
+    "ordem_padrao": "codigo",       # 'codigo', 'az_artista', 'az_musica'
+    "itens_por_pagina": 10,         # Quantidade de músicas visíveis no catálogo por página
+    "proporcao_catalogo": 2.3,      # Altura relativa do catálogo vs fila (0.8 a 4.0)
+    "opacidade_layout": 0.85,       # Transparência dos cards e fundo (0.15 a 1.00)
+    "proporcao_video": "16/9",      # '16/9', '4/3', '1/1', '9/16', 'livre'
+    "ajuste_video": "contain"       # 'contain' (sem corte) ou 'cover' (preenche tudo)
+}
+
+def carregar_config():
+    if not os.path.exists(CONFIG_FILE):
+        salvar_config(CONFIG_PADRAO)
+        return dict(CONFIG_PADRAO)
+    with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    for k, v in CONFIG_PADRAO.items():
+        if k not in cfg:
+            cfg[k] = v
+    return cfg
+
+def salvar_config(cfg):
+    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2, ensure_ascii=False)
+
+CONFIG = carregar_config()
+# ============================================================
+
+MODO_ATUAL = "jukebox"
+MODO_PENDENTE = None
+FILA = []
+MIDIA_ATUAL = None
+PAUSADO = False
+PLAY_SEQ = 0
+LOCK = threading.Lock()
+FILA_DOWNLOADS = queue.Queue()
+
+def carregar_catalogo():
+    if not os.path.exists(CATALOGO_FILE):
+        inicial = {"jukebox": [], "karaoke": []}
+        salvar_catalogo(inicial)
+        return inicial
+    with open(CATALOGO_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def salvar_catalogo(dados):
+    with open(CATALOGO_FILE, "w", encoding="utf-8") as f:
+        json.dump(dados, f, indent=2, ensure_ascii=False)
+
+def limpar_arquivos_residuais(prefixo):
+    for arq in glob.glob(os.path.join(MIDIAS_DIR, f"{prefixo}*")):
+        try:
+            os.remove(arq)
+        except Exception:
+            pass
+
+def remover_itens_catalogo(modo, codigos):
+    codigos_set = set(codigos)
+    cat = carregar_catalogo()
+    cat[modo] = [x for x in cat.get(modo, []) if x["codigo"] not in codigos_set]
+    salvar_catalogo(cat)
+    for cod in codigos_set:
+        limpar_arquivos_residuais(f"{modo}_{cod}")
+
+def inicializar_fila_e_limpar_travados():
+    with LOCK:
+        cat = carregar_catalogo()
+        alterado = False
+        for modo in ["jukebox", "karaoke"]:
+            nova_lista = []
+            for item in cat.get(modo, []):
+                st = item.get("status", "pronto")
+                if st == "baixando":
+                    limpar_arquivos_residuais(f"{modo}_{item['codigo']}")
+                    alterado = True
+                elif st == "pendente":
+                    nova_lista.append(item)
+                    FILA_DOWNLOADS.put((modo, item["codigo"], item["url"]))
+                else:
+                    nova_lista.append(item)
+            cat[modo] = nova_lista
+        if alterado:
+            salvar_catalogo(cat)
+
+def monitor_timeout_baixando():
+    while True:
+        time.sleep(5)
+        with LOCK:
+            limite = int(CONFIG.get("timeout_download", 180))
+            agora = time.time()
+            cat = carregar_catalogo()
+            alterado = False
+            for modo in ["jukebox", "karaoke"]:
+                nova_lista = []
+                for item in cat.get(modo, []):
+                    if item.get("status") == "baixando":
+                        inicio = item.get("inicio_download", agora)
+                        if (agora - inicio) > (limite + 10):
+                            limpar_arquivos_residuais(f"{modo}_{item['codigo']}")
+                            alterado = True
+                            continue
+                    nova_lista.append(item)
+                cat[modo] = nova_lista
+            if alterado:
+                salvar_catalogo(cat)
+
+def worker_downloads():
+    while True:
+        modo, codigo, url = FILA_DOWNLOADS.get()
+
+        with LOCK:
+            cat = carregar_catalogo()
+            item_encontrado = None
+            for item in cat.get(modo, []):
+                if item["codigo"] == codigo:
+                    item_encontrado = item
+                    break
+
+            if not item_encontrado or item_encontrado.get("status") != "pendente":
+                FILA_DOWNLOADS.task_done()
+                continue
+
+            item_encontrado["status"] = "baixando"
+            item_encontrado["inicio_download"] = time.time()
+            salvar_catalogo(cat)
+            timeout_atual = int(CONFIG.get("timeout_download", 180))
+
+        prefixo = f"{modo}_{codigo}"
+        nome_arquivo = f"{prefixo}.mp4"
+        caminho_saida = os.path.join(MIDIAS_DIR, nome_arquivo)
+
+        cmd = [
+            "yt-dlp",
+            "-f", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best",
+            "--merge-output-format", "mp4",
+            "-o", caminho_saida,
+            "--no-playlist",
+            url
+        ]
+
+        sucesso = False
+        try:
+            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout_atual)
+            if res.returncode == 0 and os.path.exists(caminho_saida):
+                sucesso = True
+        except Exception:
+            pass
+
+        with LOCK:
+            if sucesso:
+                cat = carregar_catalogo()
+                for item in cat.get(modo, []):
+                    if item["codigo"] == codigo:
+                        item["status"] = "pronto"
+                        item["arquivo"] = nome_arquivo
+                        item.pop("inicio_download", None)
+                        break
+                salvar_catalogo(cat)
+            else:
+                remover_itens_catalogo(modo, [codigo])
+
+        FILA_DOWNLOADS.task_done()
+
+inicializar_fila_e_limpar_travados()
+threading.Thread(target=worker_downloads, daemon=True).start()
+threading.Thread(target=monitor_timeout_baixando, daemon=True).start()
+
+def avancar_proxima_midia():
+    global MODO_ATUAL, MODO_PENDENTE, MIDIA_ATUAL, PAUSADO, PLAY_SEQ
+    MIDIA_ATUAL = None
+    PAUSADO = False
+
+    if MODO_PENDENTE is not None:
+        MODO_ATUAL = MODO_PENDENTE
+        MODO_PENDENTE = None
+
+    proximo = None
+    for i, item in enumerate(FILA):
+        if item["modo"] == MODO_ATUAL:
+            proximo = FILA.pop(i)
+            break
+
+    if proximo:
+        PLAY_SEQ += 1
+        proximo["play_id"] = PLAY_SEQ
+        MIDIA_ATUAL = proximo
+    elif MODO_ATUAL == "jukebox" and CONFIG["auto_dj_jukebox"]:
+        cat = [x for x in carregar_catalogo().get("jukebox", []) if x.get("status") == "pronto"]
+        if cat:
+            PLAY_SEQ += 1
+            sorteada = dict(random.choice(cat))
+            sorteada["modo"] = "jukebox"
+            sorteada["nome"] = f"[Auto-DJ] {sorteada['nome']}"
+            sorteada["play_id"] = PLAY_SEQ
+            MIDIA_ATUAL = sorteada
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+@app.route("/midia/<path:filename>")
+def servir_midia(filename):
+    return send_from_directory(MIDIAS_DIR, filename)
+
+@app.route("/estado")
+def estado():
+    with LOCK:
+        if MIDIA_ATUAL is None and not PAUSADO and (FILA or (MODO_ATUAL == "jukebox" and CONFIG["auto_dj_jukebox"])):
+            avancar_proxima_midia()
+
+        modo_exibicao = MODO_PENDENTE if MODO_PENDENTE else MODO_ATUAL
+        cat = [x for x in carregar_catalogo().get(modo_exibicao, []) if x.get("status") == "pronto"]
+
+        return jsonify({
+            "modo": modo_exibicao,
+            "aguardando_transicao": MODO_PENDENTE is not None,
+            "catalogo": cat,
+            "midia_atual": MIDIA_ATUAL,
+            "pausado": PAUSADO,
+            "fila": [f"{x['codigo']} - {x['nome']} ({x['modo']})" for x in FILA],
+            "config": CONFIG
+        })
+
+@app.route("/midia_finalizada", methods=["POST"])
+def midia_finalizada():
+    with LOCK:
+        avancar_proxima_midia()
+        return jsonify({"status": "ok"})
+
+@app.route("/alternar_gancho", methods=["POST"])
+def alternar_gancho():
+    global MODO_ATUAL, MODO_PENDENTE, MIDIA_ATUAL
+    with LOCK:
+        modo_base = MODO_PENDENTE if MODO_PENDENTE else MODO_ATUAL
+        novo_modo = "karaoke" if modo_base == "jukebox" else "jukebox"
+
+        if CONFIG["interromper_ao_trocar_modo"] or MIDIA_ATUAL is None:
+            MODO_ATUAL = novo_modo
+            MODO_PENDENTE = None
+            avancar_proxima_midia()
+            msg = f"Modo alterado para {novo_modo.upper()}!"
+        else:
+            if novo_modo == MODO_ATUAL:
+                MODO_PENDENTE = None
+                msg = f"Transição cancelada. Mantendo {MODO_ATUAL.upper()}."
+            else:
+                MODO_PENDENTE = novo_modo
+                msg = f"Aguardando vídeo acabar para mudar para {novo_modo.upper()}..."
+
+        return jsonify({"mensagem": msg})
+
+@app.route("/tocar", methods=["POST"])
+def tocar():
+    global MIDIA_ATUAL, PAUSADO, PLAY_SEQ
+    codigo = request.json.get("codigo", "").strip().zfill(3)
+    with LOCK:
+        modo_alvo = MODO_PENDENTE if MODO_PENDENTE else MODO_ATUAL
+        cat = [x for x in carregar_catalogo().get(modo_alvo, []) if x.get("status") == "pronto"]
+
+        for item in cat:
+            if item["codigo"] == codigo:
+                pedido = dict(item)
+                pedido["modo"] = modo_alvo
+                tocando_auto_dj = MIDIA_ATUAL and "[Auto-DJ]" in MIDIA_ATUAL["nome"]
+
+                if tocando_auto_dj and CONFIG["interromper_auto_dj"] and modo_alvo == "jukebox":
+                    PAUSADO = False
+                    PLAY_SEQ += 1
+                    pedido["play_id"] = PLAY_SEQ
+                    MIDIA_ATUAL = pedido
+                    return jsonify({"status": "ok", "mensagem": f"Tocando agora: {pedido['nome']}"})
+                elif MIDIA_ATUAL is None and modo_alvo == MODO_ATUAL:
+                    PAUSADO = False
+                    PLAY_SEQ += 1
+                    pedido["play_id"] = PLAY_SEQ
+                    MIDIA_ATUAL = pedido
+                    return jsonify({"status": "ok", "mensagem": f"Tocando agora: {pedido['nome']}"})
+                else:
+                    FILA.append(pedido)
+                    return jsonify({"status": "ok", "mensagem": f"Na fila: {pedido['nome']}"})
+
+        return jsonify({"status": "erro", "mensagem": "Código não encontrado ou ainda baixando"})
+
+@app.route("/toggle_config", methods=["POST"])
+def toggle_config():
+    global MIDIA_ATUAL
+    dados = request.json
+    chave = dados.get("chave")
+    valor = dados.get("valor")
+    with LOCK:
+        if chave in CONFIG:
+            if valor is not None:
+                CONFIG[chave] = valor
+            else:
+                CONFIG[chave] = not CONFIG[chave]
+            salvar_config(CONFIG)
+
+            if chave == "auto_dj_jukebox" and not CONFIG[chave]:
+                if MIDIA_ATUAL and "[Auto-DJ]" in MIDIA_ATUAL["nome"]:
+                    MIDIA_ATUAL = None
+        return jsonify({"config": CONFIG})
+
+@app.route("/salvar_configs_lote", methods=["POST"])
+def salvar_configs_lote():
+    dados = request.json
+    if dados.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+    novas = dados.get("configs", {})
+    with LOCK:
+        for k, v in novas.items():
+            if k in CONFIG:
+                CONFIG[k] = v
+        salvar_config(CONFIG)
+    return jsonify({"status": "ok", "config": CONFIG})
+
+@app.route("/admin")
+def admin_page():
+    return render_template("admin.html")
+
+@app.route("/api/admin/dados", methods=["POST"])
+def admin_dados():
+    if request.json.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+    with LOCK:
+        return jsonify({
+            "catalogo": carregar_catalogo(),
+            "config": CONFIG,
+            "midia_atual": MIDIA_ATUAL,
+            "pausado": PAUSADO,
+            "modo_atual": MODO_ATUAL,
+            "fila": [{"codigo": x["codigo"], "nome": x["nome"], "modo": x["modo"]} for x in FILA]
+        })
+
+@app.route("/api/admin/player", methods=["POST"])
+def admin_player():
+    global PAUSADO, MIDIA_ATUAL
+    dados = request.json
+    if dados.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+
+    acao = dados.get("acao")
+    with LOCK:
+        if acao == "toggle_pause":
+            if MIDIA_ATUAL is not None:
+                PAUSADO = not PAUSADO
+        elif acao == "proxima":
+            avancar_proxima_midia()
+        elif acao == "parar":
+            MIDIA_ATUAL = None
+            PAUSADO = True
+        elif acao == "remover_fila":
+            idx = dados.get("indice")
+            if isinstance(idx, int) and 0 <= idx < len(FILA):
+                FILA.pop(idx)
+        elif acao == "limpar_fila":
+            FILA.clear()
+
+    return jsonify({"status": "ok", "pausado": PAUSADO, "midia_atual": MIDIA_ATUAL})
+
+@app.route("/api/admin/adicionar", methods=["POST"])
+def admin_adicionar():
+    dados = request.json
+    if dados.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+
+    modo = dados.get("modo")
+    nome_manual = dados.get("nome", "").strip()
+    url = dados.get("url", "").strip()
+
+    if not url:
+        return jsonify({"erro": "Cole o link do vídeo ou playlist"}), 400
+
+    try:
+        cmd_info = ["yt-dlp", "--flat-playlist", "--dump-single-json", url]
+        res = subprocess.run(cmd_info, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        if res.returncode != 0:
+            return jsonify({"erro": "Não foi possível ler o link informado."}), 400
+        info = json.loads(res.stdout.decode("utf-8"))
+    except Exception:
+        return jsonify({"erro": "Tempo esgotado ou link inválido."}), 400
+
+    itens_para_adicionar = []
+    if "entries" in info and info["entries"]:
+        for entry in info["entries"]:
+            if not entry:
+                continue
+            vid_id = entry.get("id")
+            vid_url = entry.get("webpage_url") or entry.get("url")
+            if vid_url and not vid_url.startswith("http") and vid_id:
+                vid_url = "https://www.youtube.com/watch?v=" + vid_id
+            titulo = entry.get("title") or "Faixa sem título"
+            if vid_url and "[Private video]" not in titulo and "[Deleted video]" not in titulo:
+                itens_para_adicionar.append((titulo, vid_url))
+    else:
+        titulo = nome_manual if nome_manual else (info.get("title") or "Música sem título")
+        itens_para_adicionar.append((titulo, url))
+
+    if not itens_para_adicionar:
+        return jsonify({"erro": "Nenhum vídeo válido encontrado nesse link."}), 400
+
+    adicionados = []
+    with LOCK:
+        cat = carregar_catalogo()
+        lista = cat.get(modo, [])
+        codigos_usados = {int(x["codigo"]) for x in lista if x["codigo"].isdigit()}
+
+        for titulo, vid_url in itens_para_adicionar:
+            novo_num = 1
+            while novo_num in codigos_usados:
+                novo_num += 1
+            codigos_usados.add(novo_num)
+            novo_codigo = str(novo_num).zfill(3)
+
+            lista.append({
+                "codigo": novo_codigo,
+                "nome": titulo,
+                "url": vid_url,
+                "status": "pendente",
+                "arquivo": ""
+            })
+            adicionados.append(novo_codigo)
+            FILA_DOWNLOADS.put((modo, novo_codigo, vid_url))
+
+        cat[modo] = sorted(lista, key=lambda x: x["codigo"])
+        salvar_catalogo(cat)
+
+    return jsonify({"status": "ok", "quantidade": len(adicionados), "codigos": adicionados})
+
+@app.route("/api/admin/remover_lote", methods=["POST"])
+def admin_remover_lote():
+    dados = request.json
+    if dados.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+
+    modo = dados.get("modo")
+    codigos = dados.get("codigos", [])
+
+    with LOCK:
+        remover_itens_catalogo(modo, codigos)
+
+    return jsonify({"status": "ok"})
+
+@app.route("/api/admin/remover_pendentes", methods=["POST"])
+def admin_remover_pendentes():
+    dados = request.json
+    if dados.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+
+    with LOCK:
+        cat = carregar_catalogo()
+        removidos = 0
+        for modo in ["jukebox", "karaoke"]:
+            pendentes = [x["codigo"] for x in cat.get(modo, []) if x.get("status") == "pendente"]
+            if pendentes:
+                removidos += len(pendentes)
+                remover_itens_catalogo(modo, pendentes)
+
+    return jsonify({"status": "ok", "removidos": removidos})
+
+@app.route("/api/admin/upload_bg", methods=["POST"])
+def admin_upload_bg():
+    senha = request.form.get("senha")
+    if senha != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+
+    arquivo = request.files.get("imagem")
+    if not arquivo or arquivo.filename == "":
+        return jsonify({"erro": "Nenhuma imagem selecionada"}), 400
+
+    ext = os.path.splitext(secure_filename(arquivo.filename))[1].lower()
+    if ext not in [".jpg", ".jpeg", ".png", ".webp", ".gif"]:
+        return jsonify({"erro": "Formato inválido. Use JPG, PNG ou WEBP."}), 400
+
+    with LOCK:
+        limpar_arquivos_residuais("custom_bg_")
+        nome_salvo = f"custom_bg_{int(time.time())}{ext}"
+        caminho = os.path.join(MIDIAS_DIR, nome_salvo)
+        arquivo.save(caminho)
+        CONFIG["bg_image"] = nome_salvo
+        salvar_config(CONFIG)
+
+    return jsonify({"status": "ok", "bg_image": nome_salvo})
+
+@app.route("/api/admin/remover_bg", methods=["POST"])
+def admin_remover_bg():
+    if request.json.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+    with LOCK:
+        limpar_arquivos_residuais("custom_bg_")
+        CONFIG["bg_image"] = ""
+        salvar_config(CONFIG)
+    return jsonify({"status": "ok"})
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+

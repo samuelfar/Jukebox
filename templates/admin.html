@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin - Orelhão Rock</title>
+<style>
+  body { background: #121212; color: #f1f1f1; font-family: Arial, sans-serif; margin: 0; padding: 16px; }
+  h2, h3 { color: #e63946; margin-top: 0; }
+  .card { background: #1e1e1e; padding: 16px; border-radius: 8px; margin-bottom: 16px; }
+  input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="file"], select, button {
+    width: 100%; padding: 12px; margin-top: 8px; margin-bottom: 12px;
+    border-radius: 6px; border: 1px solid #333; background: #2a2a2a; color: #fff; font-size: 16px; box-sizing: border-box;
+  }
+  input[type="range"] { width: 100%; margin: 8px 0 14px 0; accent-color: #e63946; }
+  label { font-size: 14px; color: #ccc; display: block; margin-top: 6px; }
+  button { background: #e63946; border: none; font-weight: bold; cursor: pointer; }
+  button:disabled { opacity: 0.5; }
+  button.sec { background: #457b9d; }
+  button.warn { background: #b45309; }
+  button.del-lote { background: #9b2226; margin-top: 10px; }
+  .linha-timeout { display: flex; gap: 10px; align-items: center; }
+  .linha-timeout input { margin: 0; flex: 1; }
+  .linha-timeout button { margin: 0; width: auto; padding: 12px 18px; }
+  .cabecalho-lista { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+  .barra-filtro { display: flex; gap: 8px; margin-bottom: 10px; }
+  .barra-filtro select, .barra-filtro input { margin: 0; padding: 8px 10px; font-size: 14px; }
+  .item-lista { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid #333; gap: 12px; }
+  .item-lista input[type="checkbox"] { width: 22px; height: 22px; margin: 0; flex-shrink: 0; accent-color: #e63946; }
+  .item-info { flex: 1; word-break: break-word; }
+  .status-tag { font-size: 12px; padding: 2px 6px; border-radius: 4px; background: #333; display: inline-block; margin-left: 4px; }
+  .status-tag.pendente { background: #52525b; color: #fff; }
+  .status-tag.baixando { background: #d97706; color: #fff; }
+  .status-tag.pronto { background: #15803d; color: #fff; }
+  .preview-bg { max-width: 100%; max-height: 150px; border-radius: 6px; margin-top: 8px; display: block; border: 1px solid #444; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+
+<div id="telaLogin" class="card">
+  <h2>🎸 Painel do Bar</h2>
+  <input type="password" id="inputSenha" placeholder="Digite o PIN (padrão: 1977)" inputmode="numeric">
+  <button onclick="entrar()">Entrar</button>
+</div>
+
+<div id="telaAdmin" class="hidden">
+
+  <div class="card">
+    <h3>🎛️ Controle de Mídia (Ao Vivo)</h3>
+    <div style="margin-bottom: 10px;">
+      <span style="opacity:0.7; font-size:13px;">TOCANDO AGORA:</span>
+      <div id="adminTocandoAgora" style="font-size:16px; font-weight:bold; color:#ffd166; margin-top:4px;">Nenhuma</div>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button class="sec" id="btnAdminPause" onclick="comandoPlayer('toggle_pause')">⏸️ Pausar</button>
+      <button onclick="comandoPlayer('proxima')">⏭️ Próxima</button>
+      <button class="warn" onclick="comandoPlayer('parar')">⏹️ Parar</button>
+    </div>
+    <div style="margin-top:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="opacity:0.7; font-size:13px;">FILA ESCOLHIDA:</span>
+        <button class="del-lote" style="width:auto; padding:6px 10px; margin:0; font-size:12px;" onclick="comandoPlayer('limpar_fila')">🧹 Limpar Fila</button>
+      </div>
+      <div id="adminFilaLista" style="margin-top:6px; font-size:14px;"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>➕ Adicionar Vídeo ou Playlist</h3>
+    <select id="addModo">
+      <option value="jukebox">📞 Jukebox (Clipes/Músicas)</option>
+      <option value="karaoke">🎤 Karaokê (Vídeos com Letra)</option>
+    </select>
+    <input type="url" id="addUrl" placeholder="Cole o link do vídeo ou playlist aqui">
+    <input type="text" id="addNome" placeholder="Nome (Opcional - puxa automático do link)">
+    <button id="btnSalvar" onclick="adicionarMusica()">Buscar e Enfileirar</button>
+  </div>
+
+  <div class="card">
+    <h3>🎨 Aparência, Layout & Ordenação da Tela</h3>
+    <label>Ordenação Padrão ao Ligar (também salva se mudar na tela):</label>
+    <select id="selOrdemPadrao">
+      <option value="codigo">🔢 Código Numérico (0-9)</option>
+      <option value="az_artista">🔤 Ordem Alfabética (Artista / Título)</option>
+      <option value="az_musica">🎵 Ordem Alfabética (Nome da Música após "-")</option>
+    </select>
+
+    <label>Proporção da Janela de Vídeo:</label>
+    <select id="selProporcaoVideo">
+      <option value="16/9">📺 Widescreen (16:9)</option>
+      <option value="4/3">🖥️ Clássico / Tubo (4:3)</option>
+      <option value="1/1">⬜ Quadrado (1:1)</option>
+      <option value="9/16">📱 Vertical (9:16)</option>
+      <option value="livre">↔️ Preencher todo o espaço</option>
+    </select>
+
+    <label>Ajuste do Vídeo na Moldura:</label>
+    <select id="selAjusteVideo">
+      <option value="contain">🖼️ Inteiro sem cortes (barras pretas se precisar)</option>
+      <option value="cover">🔍 Preencher moldura (corta sobras)</option>
+    </select>
+
+    <label>Músicas por página no catálogo: <strong id="lblItensPag">10</strong></label>
+    <input type="range" id="rngItensPag" min="5" max="20" step="1" value="10" oninput="document.getElementById('lblItensPag').innerText = this.value">
+
+    <label>Altura do Catálogo vs. Próximas na Fila: <strong id="lblPropCat">2.3x</strong></label>
+    <input type="range" id="rngPropCat" min="0.8" max="4.0" step="0.1" value="2.3" oninput="document.getElementById('lblPropCat').innerText = parseFloat(this.value).toFixed(1) + 'x'">
+
+    <label>Opacidade do Layout (Transparência do Fundo): <strong id="lblOpacidade">85%</strong></label>
+    <input type="range" id="rngOpacidade" min="0.15" max="1.0" step="0.05" value="0.85" oninput="document.getElementById('lblOpacidade').innerText = Math.round(this.value * 100) + '%'">
+
+    <button class="sec" onclick="salvarLayout()">💾 Salvar Ajustes de Tela</button>
+    <hr style="border-color:#333; margin: 16px 0;">
+
+    <label>Imagem de Fundo (Background):</label>
+    <input type="file" id="inputBgFile" accept="image/*">
+    <button class="sec" id="btnUploadBg" onclick="enviarBg()">Aplicar Imagem de Fundo</button>
+    <button class="del-lote" id="btnRemoverBg" onclick="removerBg()" style="display:none;">Remover Imagem de Fundo</button>
+    <img id="previewBg" class="preview-bg" style="display:none;" alt="Fundo atual">
+  </div>
+
+  <div class="card">
+    <h3>⚙️ Comportamento & Downloads</h3>
+    <button class="sec" id="btnCorte" onclick="alternarCfg('interromper_ao_trocar_modo')">Carregando...</button>
+    <button class="sec" id="btnAutoDj" onclick="alternarCfg('auto_dj_jukebox')">Carregando...</button>
+    <button class="sec" id="btnCorteDj" onclick="alternarCfg('interromper_auto_dj')">Carregando...</button>
+
+    <label>Tempo limite por download (segundos):</label>
+    <div class="linha-timeout">
+      <input type="number" id="inputTimeout" min="30" max="1800" value="180">
+      <button class="sec" onclick="salvarTimeout()">Salvar</button>
+    </div>
+
+    <button class="warn" style="margin-top: 12px;" onclick="limparPendentes()">🧹 Remover Todas as Pendentes</button>
+  </div>
+
+  <div class="card">
+    <div class="cabecalho-lista">
+      <h3 style="margin:0;">📞 Catálogo Jukebox</h3>
+      <label style="margin:0;"><input type="checkbox" onchange="marcarTodos('jukebox', this.checked)"> Todas</label>
+    </div>
+    <div class="barra-filtro">
+      <select id="ordemJukebox" onchange="renderizarListasArmazenadas()">
+        <option value="codigo">🔢 Código</option>
+        <option value="az_artista">🔤 A-Z Artista/Título</option>
+        <option value="az_musica">🎵 A-Z Música</option>
+      </select>
+      <input type="text" id="buscaJukebox" placeholder="Filtrar..." oninput="renderizarListasArmazenadas()">
+    </div>
+    <div id="listaJukebox"></div>
+    <button class="del-lote" id="btnDelJukebox" onclick="removerSelecionados('jukebox')">🗑️ Excluir Selecionadas (0)</button>
+  </div>
+
+  <div class="card">
+    <div class="cabecalho-lista">
+      <h3 style="margin:0;">🎤 Catálogo Karaokê</h3>
+      <label style="margin:0;"><input type="checkbox" onchange="marcarTodos('karaoke', this.checked)"> Todas</label>
+    </div>
+    <div class="barra-filtro">
+      <select id="ordemKaraoke" onchange="renderizarListasArmazenadas()">
+        <option value="codigo">🔢 Código</option>
+        <option value="az_artista">🔤 A-Z Artista/Título</option>
+        <option value="az_musica">🎵 A-Z Música</option>
+      </select>
+      <input type="text" id="buscaKaraoke" placeholder="Filtrar..." oninput="renderizarListasArmazenadas()">
+    </div>
+    <div id="listaKaraoke"></div>
+    <button class="del-lote" id="btnDelKaraoke" onclick="removerSelecionados('karaoke')">🗑️ Excluir Selecionadas (0)</button>
+  </div>
+
+</div>
+
+<script>
+let senhaAtual = "";
+let selecionados = { jukebox: new Set(), karaoke: new Set() };
+let catalogoCache = { jukebox: [], karaoke: [] };
+
+async function entrar() {
+  senhaAtual = document.getElementById("inputSenha").value;
+  const ok = await carregarTudo(true);
+  if (ok) {
+    document.getElementById("telaLogin").classList.add("hidden");
+    document.getElementById("telaAdmin").classList.remove("hidden");
+    setInterval(() => carregarTudo(false), 4000);
+  } else {
+    alert("PIN incorreto!");
+  }
+}
+
+async function carregarTudo(atualizarInputs = false) {
+  const res = await fetch("/api/admin/dados", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual})
+  });
+  if (!res.ok) return false;
+  const dados = await res.json();
+
+  const tocandoEl = document.getElementById("adminTocandoAgora");
+  if (dados.midia_atual) {
+    tocandoEl.innerText = `${dados.pausado ? "⏸️ [PAUSADO] " : "▶️ "}${dados.midia_atual.nome}`;
+    document.getElementById("btnAdminPause").innerText = dados.pausado ? "▶️ Retomar" : "⏸️ Pausar";
+  } else {
+    tocandoEl.innerText = "Nenhuma música tocando";
+    document.getElementById("btnAdminPause").innerText = "⏸️ Pausar";
+  }
+
+  const filaAdminEl = document.getElementById("adminFilaLista");
+  const fila = dados.fila || [];
+  filaAdminEl.innerHTML = fila.length > 0
+    ? fila.map((f, idx) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 0; border-bottom:1px solid #333;">
+          <span>${idx + 1}. ${f.codigo} - ${f.nome} (${f.modo})</span>
+          <button class="del-lote" style="width:auto; padding:4px 8px; margin:0; font-size:12px;" onclick="comandoPlayer('remover_fila', ${idx})">✖</button>
+        </div>`).join("")
+    : "<span style='opacity:0.5'>Fila vazia (tocando Auto-DJ se ativado)</span>";
+
+  document.getElementById("btnCorte").innerText =
+    `Cortar música ao tirar/pôr gancho: ${dados.config.interromper_ao_trocar_modo ? "SIM" : "NÃO"}`;
+  document.getElementById("btnAutoDj").innerText =
+    `Auto-DJ Aleatório no Jukebox: ${dados.config.auto_dj_jukebox ? "SIM" : "NÃO"}`;
+  document.getElementById("btnCorteDj").innerText =
+    `Cortar Auto-DJ quando cliente pedir: ${dados.config.interromper_auto_dj ? "SIM" : "NÃO (Espera acabar)"}`;
+
+  if (atualizarInputs) {
+    document.getElementById("inputTimeout").value = dados.config.timeout_download || 180;
+    document.getElementById("selOrdemPadrao").value = dados.config.ordem_padrao || "codigo";
+    document.getElementById("selProporcaoVideo").value = dados.config.proporcao_video || "16/9";
+    document.getElementById("selAjusteVideo").value = dados.config.ajuste_video || "contain";
+
+    const itensPag = dados.config.itens_por_pagina || 10;
+    document.getElementById("rngItensPag").value = itensPag;
+    document.getElementById("lblItensPag").innerText = itensPag;
+
+    const propCat = dados.config.proporcao_catalogo || 2.3;
+    document.getElementById("rngPropCat").value = propCat;
+    document.getElementById("lblPropCat").innerText = parseFloat(propCat).toFixed(1) + "x";
+
+    const op = dados.config.opacidade_layout !== undefined ? dados.config.opacidade_layout : 0.85;
+    document.getElementById("rngOpacidade").value = op;
+    document.getElementById("lblOpacidade").innerText = Math.round(op * 100) + "%";
+  }
+
+  const prev = document.getElementById("previewBg");
+  const btnRemBg = document.getElementById("btnRemoverBg");
+  if (dados.config.bg_image) {
+    prev.src = `/midia/${dados.config.bg_image}`;
+    prev.style.display = "block";
+    btnRemBg.style.display = "block";
+  } else {
+    prev.style.display = "none";
+    btnRemBg.style.display = "none";
+  }
+
+  catalogoCache = dados.catalogo || { jukebox: [], karaoke: [] };
+  renderizarListasArmazenadas();
+  return true;
+}
+
+async function comandoPlayer(acao, indice = null) {
+  await fetch("/api/admin/player", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, acao, indice})
+  });
+  carregarTudo(false);
+}
+
+function extrairChaveOrdenacao(nome, tipo) {
+  const limpo = nome.trim();
+  if (tipo === 'az_musica') {
+    const partes = limpo.split(' - ');
+    if (partes.length > 1) {
+      return partes.slice(1).join(' - ').trim().toLowerCase();
+    }
+  }
+  return limpo.toLowerCase();
+}
+
+function ordenarEFiltrar(itens, tipoOrdem, termoBusca) {
+  let lista = [...itens];
+  if (termoBusca) {
+    const q = termoBusca.toLowerCase();
+    lista = lista.filter(i => i.nome.toLowerCase().includes(q) || i.codigo.includes(q));
+  }
+  if (tipoOrdem === 'codigo') {
+    lista.sort((a, b) => a.codigo.localeCompare(b.codigo, undefined, {numeric: true}));
+  } else {
+    lista.sort((a, b) => {
+      const kA = extrairChaveOrdenacao(a.nome, tipoOrdem);
+      const kB = extrairChaveOrdenacao(b.nome, tipoOrdem);
+      return kA.localeCompare(kB, 'pt-BR');
+    });
+  }
+  return lista;
+}
+
+function renderizarListasArmazenadas() {
+  const ordJuke = document.getElementById("ordemJukebox").value;
+  const busJuke = document.getElementById("buscaJukebox").value;
+  renderizarLista("listaJukebox", "jukebox", ordenarEFiltrar(catalogoCache.jukebox || [], ordJuke, busJuke));
+
+  const ordKara = document.getElementById("ordemKaraoke").value;
+  const busKara = document.getElementById("buscaKaraoke").value;
+  renderizarLista("listaKaraoke", "karaoke", ordenarEFiltrar(catalogoCache.karaoke || [], ordKara, busKara));
+}
+
+function formatarTagStatus(st) {
+  if (st === 'pendente') return '<span class="status-tag pendente">🕒 pendente</span>';
+  if (st === 'baixando') return '<span class="status-tag baixando">⬇️ baixando</span>';
+  return '<span class="status-tag pronto">✅ pronto</span>';
+}
+
+function renderizarLista(elId, modo, itens) {
+  const el = document.getElementById(elId);
+  const todosCodigos = new Set((catalogoCache[modo] || []).map(i => i.codigo));
+  selecionados[modo].forEach(cod => { if (!todosCodigos.has(cod)) selecionados[modo].delete(cod); });
+
+  el.innerHTML = itens.map(item => {
+    const checked = selecionados[modo].has(item.codigo) ? "checked" : "";
+    return `
+      <div class="item-lista">
+        <input type="checkbox" ${checked} onchange="toggleSelecao('${modo}', '${item.codigo}', this.checked)">
+        <div class="item-info">
+          <strong>${item.codigo}</strong> - ${item.nome}
+          ${formatarTagStatus(item.status)}
+        </div>
+      </div>`;
+  }).join("") || "<p style='opacity:0.6'>Vazio</p>";
+  atualizarBotaoExcluir(modo);
+}
+
+function toggleSelecao(modo, codigo, marcado) {
+  if (marcado) selecionados[modo].add(codigo);
+  else selecionados[modo].delete(codigo);
+  atualizarBotaoExcluir(modo);
+}
+
+function marcarTodos(modo, marcado) {
+  const checkboxes = document.querySelectorAll(`#lista${modo === 'jukebox' ? 'Jukebox' : 'Karaoke'} input[type="checkbox"]`);
+  checkboxes.forEach(cb => {
+    cb.checked = marcado;
+    const cod = cb.getAttribute("onchange").match(/'([^']+)'/g)[1].replace(/'/g, "");
+    if (marcado) selecionados[modo].add(cod);
+    else selecionados[modo].delete(cod);
+  });
+  atualizarBotaoExcluir(modo);
+}
+
+function atualizarBotaoExcluir(modo) {
+  const qtd = selecionados[modo].size;
+  const btn = document.getElementById(modo === 'jukebox' ? 'btnDelJukebox' : 'btnDelKaraoke');
+  btn.innerText = `🗑️ Excluir Selecionadas (${qtd})`;
+  btn.disabled = qtd === 0;
+}
+
+async function removerSelecionados(modo) {
+  const codigos = Array.from(selecionados[modo]);
+  if (codigos.length === 0) return;
+  if (!confirm(`Excluir ${codigos.length} música(s) selecionada(s)?`)) return;
+  await fetch("/api/admin/remover_lote", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, modo, codigos})
+  });
+  selecionados[modo].clear();
+  carregarTudo(false);
+}
+
+async function limparPendentes() {
+  if (!confirm("Remover todas as músicas que estão aguardando na fila (pendentes)?")) return;
+  const res = await fetch("/api/admin/remover_pendentes", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual})
+  });
+  const resp = await res.json();
+  alert(`${resp.removidos} música(s) pendente(s) removida(s)!`);
+  carregarTudo(false);
+}
+
+async function salvarLayout() {
+  const configs = {
+    ordem_padrao: document.getElementById("selOrdemPadrao").value,
+    proporcao_video: document.getElementById("selProporcaoVideo").value,
+    ajuste_video: document.getElementById("selAjusteVideo").value,
+    itens_por_pagina: parseInt(document.getElementById("rngItensPag").value),
+    proporcao_catalogo: parseFloat(document.getElementById("rngPropCat").value),
+    opacidade_layout: parseFloat(document.getElementById("rngOpacidade").value)
+  };
+  const res = await fetch("/salvar_configs_lote", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, configs})
+  });
+  if (res.ok) {
+    alert("Ajustes de tela salvos e aplicados!");
+  }
+}
+
+async function salvarTimeout() {
+  const valor = parseInt(document.getElementById("inputTimeout").value);
+  if (!valor || valor < 15) return alert("Informe um tempo válido (mínimo 15s).");
+  await fetch("/toggle_config", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({chave: "timeout_download", valor})
+  });
+  alert(`Tempo limite salvo: ${valor} segundos!`);
+}
+
+async function enviarBg() {
+  const fileInput = document.getElementById("inputBgFile");
+  if (!fileInput.files || fileInput.files.length === 0) {
+    return alert("Selecione uma imagem do seu celular primeiro!");
+  }
+  const btn = document.getElementById("btnUploadBg");
+  btn.disabled = true;
+  btn.innerText = "Enviando imagem...";
+  try {
+    const formData = new FormData();
+    formData.append("senha", senhaAtual);
+    formData.append("imagem", fileInput.files[0]);
+    const res = await fetch("/api/admin/upload_bg", {
+      method: "POST",
+      body: formData
+    });
+    const resp = await res.json();
+    if (res.ok) {
+      alert("Plano de fundo atualizado!");
+      fileInput.value = "";
+      carregarTudo(false);
+    } else {
+      alert(resp.erro);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.innerText = "Aplicar Imagem de Fundo";
+  }
+}
+
+async function removerBg() {
+  if (!confirm("Voltar para o fundo escuro padrão?")) return;
+  await fetch("/api/admin/remover_bg", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual})
+  });
+  carregarTudo(false);
+}
+
+async function adicionarMusica() {
+  const modo = document.getElementById("addModo").value;
+  const nome = document.getElementById("addNome").value;
+  const url = document.getElementById("addUrl").value;
+  const btn = document.getElementById("btnSalvar");
+  if (!url) return alert("Cole um link!");
+
+  btn.disabled = true;
+  btn.innerText = "Lendo informações do link...";
+  try {
+    const res = await fetch("/api/admin/adicionar", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({senha: senhaAtual, modo, nome, url})
+    });
+    const resp = await res.json();
+    if (res.ok) {
+      alert(`${resp.quantidade} música(s) adicionada(s) como PENDENTE!`);
+      document.getElementById("addNome").value = "";
+      document.getElementById("addUrl").value = "";
+      carregarTudo(false);
+    } else {
+      alert(resp.erro);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.innerText = "Buscar e Enfileirar";
+  }
+}
+
+async function alternarCfg(chave) {
+  await fetch("/toggle_config", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({chave})
+  });
+  carregarTudo(false);
+}
+</script>
+</body>
+</html>
+

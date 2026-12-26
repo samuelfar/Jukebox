@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Orelhão Rock Jukebox & Karaokê</title>
+<style>
+  :root {
+    --opacidade-card: 0.85;
+    --opacidade-overlay: 0.72;
+    --flex-catalogo: 2.3;
+    --ratio-video: 1.7778;
+    --ajuste-video: contain;
+  }
+  body {
+    background-color: #0d0d0d;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    color: #f1f1f1;
+    font-family: 'Courier New', Courier, monospace;
+    margin: 0;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    height: 95vh;
+    user-select: none;
+    overflow: hidden;
+    position: relative;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(13, 13, 13, var(--opacidade-overlay));
+    z-index: -1;
+    transition: background 0.3s ease;
+  }
+  body.karaoke::before {
+    background: rgba(38, 7, 7, var(--opacidade-overlay));
+  }
+  .cabecalho {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #e63946;
+    padding-bottom: 8px;
+  }
+  .modo-badge {
+    font-size: 20px;
+    font-weight: bold;
+    padding: 6px 14px;
+    border: 2px solid #e63946;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, var(--opacidade-card));
+  }
+  .grid-principal {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 20px;
+    flex: 1;
+    min-height: 0;
+    margin-top: 12px;
+    overflow: hidden;
+  }
+  .coluna-esquerda {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .video-wrapper {
+    background: #000;
+    border: 2px solid #333;
+    border-radius: 8px;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    container-type: size;
+  }
+  .video-frame {
+    position: relative;
+    background: #000;
+    overflow: hidden;
+    width: min(100cqw, calc(100cqh * var(--ratio-video, 1.7778)));
+    height: min(100cqh, calc(100cqw / var(--ratio-video, 1.7778)));
+  }
+  .video-frame.livre {
+    width: 100%;
+    height: 100%;
+  }
+  .video-wrapper.tela-cheia {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 9999;
+    border: none;
+    border-radius: 0;
+  }
+  .video-wrapper.tela-cheia .video-frame {
+    width: 100%;
+    height: 100%;
+  }
+  video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: var(--ajuste-video, contain);
+  }
+  .painel-controle {
+    display: flex;
+    gap: 15px;
+    align-items: center;
+    background: rgba(26, 26, 26, var(--opacidade-card));
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid #333;
+  }
+  .visor {
+    font-size: 42px;
+    font-weight: bold;
+    background: #000;
+    color: #ffd166;
+    padding: 8px 20px;
+    border-radius: 6px;
+    letter-spacing: 6px;
+  }
+  .coluna-direita {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .box {
+    background: rgba(26, 26, 26, var(--opacidade-card));
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid #333;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .catalogo-box { flex: var(--flex-catalogo); }
+  .fila-box { flex: 1; overflow-y: auto; }
+  .catalogo-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    border-bottom: 1px solid #333;
+    padding-bottom: 6px;
+  }
+  .badge-info {
+    font-size: 13px;
+    background: rgba(44, 44, 44, 0.9);
+    color: #ffd166;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: bold;
+  }
+  #listaCatalogo {
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .item {
+    padding: 5px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 17px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .status-bar {
+    color: #ffd166;
+    font-size: 18px;
+    font-weight: bold;
+  }
+  .rodape {
+    margin-top: 10px;
+    font-size: 14px;
+    opacity: 0.9;
+    text-align: center;
+    background: rgba(0, 0, 0, var(--opacidade-card));
+    padding: 6px;
+    border-radius: 6px;
+  }
+</style>
+</head>
+<body>
+
+<div class="cabecalho">
+  <h2 style="margin:0;">🎸 ORELHÃO ROCK</h2>
+  <div class="status-bar" id="statusMsg">Digite o código e aperte #</div>
+  <div class="modo-badge" id="modoBadge">JUKEBOX</div>
+</div>
+
+<div class="grid-principal">
+  <div class="coluna-esquerda">
+    <div class="video-wrapper" id="videoBox">
+      <div class="video-frame" id="videoFrame">
+        <video id="playerLocal" autoplay playsinline></video>
+      </div>
+    </div>
+    <div class="painel-controle">
+      <div class="visor" id="visor">___</div>
+      <div style="min-width:0;">
+        <div style="font-size: 14px; opacity: 0.7;">TOCANDO AGORA:</div>
+        <div style="font-size: 18px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="tocandoAgora">Aguardando...</div>
+        <div style="font-size: 14px; color: #ffd166;" id="avisoTransicao"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="coluna-direita">
+    <div class="box catalogo-box">
+      <div class="catalogo-header">
+        <h3 style="margin:0; color:#e63946;">📀 CATÁLOGO</h3>
+        <div>
+          <span class="badge-info" id="badgeOrdem">Ordem: Código (0-9)</span>
+          <span class="badge-info" id="badgePagina">Pág 1/1</span>
+        </div>
+      </div>
+      <div id="listaCatalogo"></div>
+    </div>
+    <div class="box fila-box">
+      <h3 style="margin-top:0; margin-bottom:6px; color:#ffd166;">📋 PRÓXIMAS NA FILA</h3>
+      <div id="listaFila"></div>
+    </div>
+  </div>
+</div>
+
+<div class="rodape">
+  [↑ / ↓] Mudar Página &nbsp;|&nbsp; [F2 / O] Alternar Ordem (Código / A-Z) &nbsp;|&nbsp; [*] Apagar &nbsp;|&nbsp; [#] Confirmar &nbsp;|&nbsp; [F12] Gancho
+</div>
+
+<script>
+const player = document.getElementById('playerLocal');
+let arquivoAtual = null;
+let playIdAtual = null;
+let bgAtual = null;
+let codigoDigitado = "";
+let catalogoBruto = [];
+let modoAnterior = "";
+let paginaAtual = 0;
+let itensPorPagina = 10;
+let tipoOrdem = "codigo";
+let ordemInicialAplicada = false;
+
+player.addEventListener('ended', () => {
+  arquivoAtual = null;
+  playIdAtual = null;
+  fetch('/midia_finalizada', {method: 'POST'}).then(atualizarTela);
+});
+
+function extrairChaveOrdenacao(nome, tipo) {
+  const limpo = nome.trim();
+  if (tipo === 'az_musica') {
+    const partes = limpo.split(' - ');
+    if (partes.length > 1) {
+      return partes.slice(1).join(' - ').trim().toLowerCase();
+    }
+  }
+  return limpo.toLowerCase();
+}
+
+function obterCatalogoOrdenado() {
+  const copia = [...catalogoBruto];
+  if (tipoOrdem === 'codigo') {
+    copia.sort((a, b) => a.codigo.localeCompare(b.codigo, undefined, {numeric: true}));
+  } else {
+    copia.sort((a, b) => {
+      const kA = extrairChaveOrdenacao(a.nome, tipoOrdem);
+      const kB = extrairChaveOrdenacao(b.nome, tipoOrdem);
+      return kA.localeCompare(kB, 'pt-BR');
+    });
+  }
+  return copia;
+}
+
+function renderizarCatalogoPaginado() {
+  const listaOrdenada = obterCatalogoOrdenado();
+  const totalPaginas = Math.max(1, Math.ceil(listaOrdenada.length / itensPorPagina));
+  if (paginaAtual >= totalPaginas) paginaAtual = totalPaginas - 1;
+  if (paginaAtual < 0) paginaAtual = 0;
+
+  const inicio = paginaAtual * itensPorPagina;
+  const fatia = listaOrdenada.slice(inicio, inicio + itensPorPagina);
+
+  const labelsOrdem = {
+    'codigo': 'Código (0-9)',
+    'az_artista': 'A-Z (Artista/Título)',
+    'az_musica': 'A-Z (Nome da Música)'
+  };
+  document.getElementById('badgeOrdem').innerText = `Ordem: ${labelsOrdem[tipoOrdem] || 'Código (0-9)'}`;
+  document.getElementById('badgePagina').innerText = `Pág ${paginaAtual + 1}/${totalPaginas}`;
+
+  const listaEl = document.getElementById('listaCatalogo');
+  listaEl.innerHTML = fatia.length > 0
+    ? fatia.map(item => `<div class="item"><strong>${item.codigo}</strong> - ${item.nome}</div>`).join('')
+    : '<div class="item" style="opacity:0.5">Adicione músicas pelo /admin</div>';
+}
+
+function aplicarAjustesVisuais(cfg) {
+  if (!cfg) return;
+  const novoBg = cfg.bg_image || "";
+  if (bgAtual !== novoBg) {
+    bgAtual = novoBg;
+    document.body.style.backgroundImage = bgAtual ? `url('/midia/${bgAtual}')` : 'none';
+  }
+  const op = cfg.opacidade_layout !== undefined ? parseFloat(cfg.opacidade_layout) : 0.85;
+  document.documentElement.style.setProperty('--opacidade-card', op);
+  const overlayOp = bgAtual ? Math.max(0.10, op - 0.15) : op;
+  document.documentElement.style.setProperty('--opacidade-overlay', overlayOp);
+
+  const prop = cfg.proporcao_catalogo !== undefined ? parseFloat(cfg.proporcao_catalogo) : 2.3;
+  document.documentElement.style.setProperty('--flex-catalogo', prop);
+
+  const qtd = cfg.itens_por_pagina ? parseInt(cfg.itens_por_pagina) : 10;
+  if (itensPorPagina !== qtd) {
+    itensPorPagina = qtd;
+    renderizarCatalogoPaginado();
+  }
+
+  if (!ordemInicialAplicada && cfg.ordem_padrao) {
+    tipoOrdem = cfg.ordem_padrao;
+    ordemInicialAplicada = true;
+    renderizarCatalogoPaginado();
+  }
+
+  const frame = document.getElementById('videoFrame');
+  const propVideo = cfg.proporcao_video || '16/9';
+  if (propVideo === 'livre') {
+    frame.classList.add('livre');
+  } else {
+    frame.classList.remove('livre');
+    const [w, h] = propVideo.split('/').map(Number);
+    if (w && h) {
+      document.documentElement.style.setProperty('--ratio-video', w / h);
+    }
+  }
+  document.documentElement.style.setProperty('--ajuste-video', cfg.ajuste_video || 'contain');
+}
+
+async function atualizarTela() {
+  try {
+    const res = await fetch('/estado');
+    const dados = await res.json();
+
+    aplicarAjustesVisuais(dados.config);
+
+    document.getElementById('modoBadge').innerText = dados.modo.toUpperCase();
+    if (dados.modo === 'karaoke') {
+      document.body.classList.add('karaoke');
+    } else {
+      document.body.classList.remove('karaoke');
+    }
+
+    document.getElementById('avisoTransicao').innerText = dados.aguardando_transicao
+      ? `⏳ Mudando para ${dados.modo.toUpperCase()} após este vídeo...`
+      : '';
+
+    if (modoAnterior !== dados.modo) {
+      modoAnterior = dados.modo;
+      paginaAtual = 0;
+    }
+
+    const novoJson = JSON.stringify(dados.catalogo || []);
+    if (JSON.stringify(catalogoBruto) !== novoJson) {
+      catalogoBruto = dados.catalogo || [];
+      renderizarCatalogoPaginado();
+    }
+
+    const filaEl = document.getElementById('listaFila');
+    filaEl.innerHTML = dados.fila && dados.fila.length > 0
+      ? dados.fila.map((f, idx) => `<div class="item">${idx + 1}. ${f}</div>`).join('')
+      : '<div class="item" style="opacity:0.5">Fila vazia</div>';
+
+    const videoBox = document.getElementById('videoBox');
+    if (dados.midia_atual && dados.midia_atual.arquivo) {
+      document.getElementById('tocandoAgora').innerText =
+        (dados.pausado ? "⏸️ [PAUSADO] " : "") + dados.midia_atual.nome;
+
+      if (dados.midia_atual.modo === 'karaoke') {
+        videoBox.classList.add('tela-cheia');
+      } else {
+        videoBox.classList.remove('tela-cheia');
+      }
+
+      const novoPlayId = dados.midia_atual.play_id ?? dados.midia_atual.arquivo;
+      if (playIdAtual !== novoPlayId || arquivoAtual !== dados.midia_atual.arquivo) {
+        playIdAtual = novoPlayId;
+        arquivoAtual = dados.midia_atual.arquivo;
+        player.src = `/midia/${arquivoAtual}`;
+        if (!dados.pausado) {
+          player.play().catch(() => {});
+        }
+      }
+
+      if (dados.pausado && !player.paused) {
+        player.pause();
+      } else if (!dados.pausado && player.paused && player.src) {
+        player.play().catch(() => {});
+      }
+    } else {
+      document.getElementById('tocandoAgora').innerText = "Nenhuma";
+      videoBox.classList.remove('tela-cheia');
+      if (arquivoAtual !== null) {
+        arquivoAtual = null;
+        playIdAtual = null;
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
+      }
+    }
+  } catch (e) {}
+}
+
+function atualizarVisor() {
+  document.getElementById('visor').innerText = codigoDigitado.padEnd(3, '_');
+}
+
+document.addEventListener('keydown', async (e) => {
+  if (e.key >= '0' && e.key <= '9') {
+    if (codigoDigitado.length < 4) {
+      codigoDigitado += e.key;
+      atualizarVisor();
+    }
+  } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+    e.preventDefault();
+    const totalPaginas = Math.max(1, Math.ceil(catalogoBruto.length / itensPorPagina));
+    paginaAtual = (paginaAtual + 1) % totalPaginas;
+    renderizarCatalogoPaginado();
+  } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+    e.preventDefault();
+    const totalPaginas = Math.max(1, Math.ceil(catalogoBruto.length / itensPorPagina));
+    paginaAtual = (paginaAtual - 1 + totalPaginas) % totalPaginas;
+    renderizarCatalogoPaginado();
+  } else if (e.key === 'F2' || e.key.toLowerCase() === 'o') {
+    e.preventDefault();
+    const ciclos = ['codigo', 'az_artista', 'az_musica'];
+    const proxIdx = (ciclos.indexOf(tipoOrdem) + 1) % ciclos.length;
+    tipoOrdem = ciclos[proxIdx];
+    paginaAtual = 0;
+    renderizarCatalogoPaginado();
+    fetch('/toggle_config', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({chave: 'ordem_padrao', valor: tipoOrdem})
+    });
+  } else if (e.key === 'Backspace' || e.key === '*') {
+    e.preventDefault();
+    codigoDigitado = codigoDigitado.slice(0, -1);
+    atualizarVisor();
+  } else if (e.key === 'Enter' || e.key === '#') {
+    e.preventDefault();
+    if (codigoDigitado.length > 0) {
+      const res = await fetch('/tocar', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({codigo: codigoDigitado})
+      });
+      const resp = await res.json();
+      document.getElementById('statusMsg').innerText = resp.mensagem;
+      codigoDigitado = "";
+      atualizarVisor();
+      atualizarTela();
+    }
+  } else if (e.key === 'F12') {
+    e.preventDefault();
+    const res = await fetch('/alternar_gancho', {method: 'POST'});
+    const resp = await res.json();
+    codigoDigitado = "";
+    atualizarVisor();
+    document.getElementById('statusMsg').innerText = resp.mensagem;
+    atualizarTela();
+  }
+});
+
+atualizarTela();
+setInterval(atualizarTela, 1500);
+</script>
+</body>
+</html>
+
