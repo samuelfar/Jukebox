@@ -15,29 +15,38 @@ echo "[1/5] Detectando sistema e instalando dependências..."
 if command -v apt-get &> /dev/null; then
     sudo apt-get update
     sudo apt-get install -y git python3 python3-venv python3-pip ffmpeg unclutter curl
-    if ! command -v chromium &> /dev/null && ! command -v chromium-browser &> /dev/null && ! command -v google-chrome &> /dev/null; then
-        sudo apt-get install -y chromium || sudo apt-get install -y chromium-browser || true
-    fi
 elif command -v dnf &> /dev/null; then
     sudo dnf install -y git python3 python3-pip ffmpeg unclutter curl
-    if ! command -v chromium &> /dev/null && ! command -v google-chrome &> /dev/null; then
-        sudo dnf install -y chromium || true
-    fi
 elif command -v pacman &> /dev/null; then
     sudo pacman -Sy --noconfirm git python python-pip ffmpeg unclutter curl
-    if ! command -v chromium &> /dev/null && ! command -v google-chrome &> /dev/null; then
-        sudo pacman -S --noconfirm chromium || true
-    fi
 elif command -v zypper &> /dev/null; then
     sudo zypper --non-interactive install git python3 python3-pip ffmpeg unclutter curl
-    if ! command -v chromium &> /dev/null && ! command -v google-chrome &> /dev/null; then
-        sudo zypper --non-interactive install chromium || true
-    fi
 else
     echo "⚠️ Gerenciador de pacotes não reconhecido automaticamente."
     echo "Certifique-se de ter instalados: git, python3, pip, venv, ffmpeg, unclutter, curl e chromium/chrome."
 fi
-
+#1.1 Verifica se já existe Chromium ou Google Chrome instalado
+if ! command -v chromium &> /dev/null && ! command -v chromium-browser &> /dev/null && ! command -v google-chrome &> /dev/null; then
+    echo "Nenhum navegador Chromium/Chrome encontrado. Instalando..."
+    if command -v apt-get &> /dev/null; then
+        # Tenta Chromium primeiro; se falhar, baixa o .deb oficial do Google Chrome
+        sudo apt-get install -y chromium || sudo apt-get install -y chromium-browser || {
+            echo "Baixando Google Chrome oficial (.deb)..."
+            curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb
+            sudo apt-get install -y /tmp/chrome.deb
+            rm -f /tmp/chrome.deb
+        }
+    elif command -v dnf &> /dev/null; then
+        sudo dnf install -y chromium || {
+            echo "Baixando Google Chrome oficial (.rpm)..."
+            sudo dnf install -y https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
+        }
+    elif command -v pacman &> /dev/null; then
+        sudo pacman -S --noconfirm chromium
+    elif command -v zypper &> /dev/null; then
+        sudo zypper --non-interactive install chromium
+    fi
+fi
 # 2. Clona ou atualiza o repositório
 echo "[2/5] Obtendo código do GitHub em $PASTA_PROJETO..."
 if [ -d "$PASTA_PROJETO/.git" ]; then
