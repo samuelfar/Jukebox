@@ -10,26 +10,39 @@ REPO_URL="${REPO_URL:-https://github.com/samuelfar/Jukebox.git}"
 PASTA_PROJETO="$HOME/orelhao"
 USUARIO_ATUAL="$(whoami)"
 
-# 1. Detecta o gerenciador de pacotes e instala dependências do sistema
-echo "[1/5] Detectando sistema e instalando dependências..."
+# 1. Atualiza o sistema e instala dependências básicas
+echo "[1/6] Atualizando o sistema e instalando dependências..."
 if command -v apt-get &> /dev/null; then
-    sudo apt-get update
-    sudo apt-get install -y git python3 python3-venv python3-pip ffmpeg unclutter curl
+    sudo apt-get update && sudo apt-get upgrade -y
+    sudo apt-get install -y git python3 python3-venv python3-pip ffmpeg unclutter curl unzip
 elif command -v dnf &> /dev/null; then
-    sudo dnf install -y git python3 python3-pip ffmpeg unclutter curl
+    sudo dnf upgrade --refresh -y
+    sudo dnf install -y git python3 python3-pip ffmpeg unclutter curl unzip
 elif command -v pacman &> /dev/null; then
-    sudo pacman -Sy --noconfirm git python python-pip ffmpeg unclutter curl
+    sudo pacman -Syu --noconfirm git python python-pip ffmpeg unclutter curl unzip
 elif command -v zypper &> /dev/null; then
-    sudo zypper --non-interactive install git python3 python3-pip ffmpeg unclutter curl
+    sudo zypper --non-interactive refresh && sudo zypper --non-interactive update
+    sudo zypper --non-interactive install git python3 python3-pip ffmpeg unclutter curl unzip
 else
     echo "⚠️ Gerenciador de pacotes não reconhecido automaticamente."
-    echo "Certifique-se de ter instalados: git, python3, pip, venv, ffmpeg, unclutter, curl e chromium/chrome."
+    echo "Certifique-se de atualizar o sistema e ter: git, python3, pip, venv, ffmpeg, unclutter, curl, unzip, deno e chromium/chrome."
 fi
-#1.1 Verifica se já existe Chromium ou Google Chrome instalado
+
+# 1.1 Garante runtime JavaScript (Deno) para o yt-dlp baixar do YouTube sem erro 403
+if ! command -v deno &> /dev/null && ! command -v node &> /dev/null; then
+    echo "Instalando Deno (runtime JS para o yt-dlp)..."
+    if command -v pacman &> /dev/null; then
+        sudo pacman -S --noconfirm deno || true
+    else
+        curl -fsSL https://deno.land/install.sh | sh || true
+        export PATH="$HOME/.deno/bin:$PATH"
+    fi
+fi
+
+# 1.2 Verifica se já existe Chromium ou Google Chrome instalado
 if ! command -v chromium &> /dev/null && ! command -v chromium-browser &> /dev/null && ! command -v google-chrome &> /dev/null; then
     echo "Nenhum navegador Chromium/Chrome encontrado. Instalando..."
     if command -v apt-get &> /dev/null; then
-        # Tenta Chromium primeiro; se falhar, baixa o .deb oficial do Google Chrome
         sudo apt-get install -y chromium || sudo apt-get install -y chromium-browser || {
             echo "Baixando Google Chrome oficial (.deb)..."
             curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb
@@ -47,8 +60,9 @@ if ! command -v chromium &> /dev/null && ! command -v chromium-browser &> /dev/n
         sudo zypper --non-interactive install chromium
     fi
 fi
+
 # 2. Clona ou atualiza o repositório
-echo "[2/5] Obtendo código do GitHub em $PASTA_PROJETO..."
+echo "[2/6] Obtendo código do GitHub em $PASTA_PROJETO..."
 if [ -d "$PASTA_PROJETO/.git" ]; then
     echo "Repositório já existe. Atualizando com git pull..."
     git -C "$PASTA_PROJETO" pull
@@ -64,13 +78,13 @@ fi
 mkdir -p "$PASTA_PROJETO/midias"
 
 # 3. Cria ambiente virtual Python e instala Flask + yt-dlp atualizados
-echo "[3/5] Configurando ambiente Python (venv), Flask e yt-dlp..."
+echo "[3/6] Configurando ambiente Python (venv), Flask e yt-dlp..."
 python3 -m venv "$PASTA_PROJETO/venv"
 "$PASTA_PROJETO/venv/bin/pip" install --upgrade pip
-"$PASTA_PROJETO/venv/bin/pip" install flask yt-dlp
+"$PASTA_PROJETO/venv/bin/pip" install --upgrade flask yt-dlp
 
 # 4. Configura o serviço automático no Systemd
-echo "[4/5] Configurando serviço automático no Systemd..."
+echo "[4/6] Configurando serviço automático no Systemd..."
 sudo tee /etc/systemd/system/orelhao.service > /dev/null << SERVICE_EOF
 [Unit]
 Description=Servidor Orelhao Rock Jukebox & Karaoke
@@ -79,7 +93,7 @@ After=network.target
 [Service]
 User=$USUARIO_ATUAL
 WorkingDirectory=$PASTA_PROJETO
-Environment="PATH=$PASTA_PROJETO/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="PATH=$PASTA_PROJETO/venv/bin:$HOME/.deno/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 ExecStart=$PASTA_PROJETO/venv/bin/python $PASTA_PROJETO/app.py
 Restart=always
 RestartSec=3
@@ -93,7 +107,7 @@ sudo systemctl enable orelhao.service
 sudo systemctl restart orelhao.service
 
 # 5. Configura o Modo Quiosque no boot
-echo "[5/5] Configurando Modo Quiosque (Fullscreen) no Boot..."
+echo "[5/6] Configurando Modo Quiosque (Fullscreen) no Boot..."
 mkdir -p "$HOME/.config/autostart"
 
 NAVEGADOR=""
