@@ -78,6 +78,22 @@
   </div>
 
   <div class="card">
+    <h3>💾 Armazenamento (Pendrive / SD / HD Externo)</h3>
+    <label>Caminho da pasta onde as mídias serão salvas:</label>
+    <input type="text" id="inputPastaMidias" placeholder="Ex: /mnt/pendrive/midias ou ~/orelhao/midias">
+    <button class="sec" onclick="salvarPastaMidias()">💾 Salvar Pasta de Mídias</button>
+  </div>
+
+  <div class="card">
+    <h3>🎮 Controle Remoto / Teclado Dinâmico</h3>
+    <p style="font-size:13px; color:#ccc; margin-top:0;">
+      Clique em <strong>Capturar</strong> e aperte o botão desejado no controle remoto da TV Box, teclado ou orelhão.
+    </p>
+    <div id="listaTeclasConfig"></div>
+    <button class="sec" onclick="salvarControles()">💾 Salvar Mapeamento e Nomes</button>
+  </div>
+
+  <div class="card">
     <h3>🎨 Aparência, Layout & Ordenação da Tela</h3>
     <label>Ordenação Padrão ao Ligar (também salva se mudar na tela):</label>
     <select id="selOrdemPadrao">
@@ -176,6 +192,29 @@ let senhaAtual = "";
 let selecionados = { jukebox: new Set(), karaoke: new Set() };
 let catalogoCache = { jukebox: [], karaoke: [] };
 
+const ACOES_CONTROLE = [
+  { id: "pagina_prox", label: "Próxima Página" },
+  { id: "pagina_ant",  label: "Página Anterior" },
+  { id: "ordem",       label: "Alternar Ordenação" },
+  { id: "apagar",      label: "Apagar Dígito" },
+  { id: "confirmar",   label: "Confirmar / Tocar" },
+  { id: "gancho",      label: "Alternar Modo (Jukebox ↔ Karaokê)" },
+  { id: "num_1", label: "Tecla 1", temNome: false },
+  { id: "num_2", label: "Tecla 2", temNome: false },
+  { id: "num_3", label: "Tecla 3", temNome: false },
+  { id: "num_4", label: "Tecla 4", temNome: false },
+  { id: "num_5", label: "Tecla 5", temNome: false },
+  { id: "num_6", label: "Tecla 6", temNome: false },
+  { id: "num_7", label: "Tecla 7", temNome: false },
+  { id: "num_8", label: "Tecla 8", temNome: false },
+  { id: "num_9", label: "Tecla 9", temNome: false },
+  { id: "num_0", label: "Tecla 0", temNome: false }
+];
+
+let teclasTemp = {};
+let nomesTemp = {};
+let acaoCapturando = null;
+
 async function entrar() {
   senhaAtual = document.getElementById("inputSenha").value;
   const ok = await carregarTudo(true);
@@ -186,6 +225,107 @@ async function entrar() {
   } else {
     alert("PIN incorreto!");
   }
+}
+
+function renderizarControles(cfg) {
+  document.getElementById("inputPastaMidias").value = cfg.pasta_midias || "";
+  teclasTemp = Object.assign({
+    pagina_prox: "ArrowDown", pagina_ant: "ArrowUp", ordem: "F2",
+    apagar: "Backspace", confirmar: "Enter", gancho: "F12",
+    num_0: "0", num_1: "1", num_2: "2", num_3: "3", num_4: "4",
+    num_5: "5", num_6: "6", num_7: "7", num_8: "8", num_9: "9"
+  }, cfg.teclas || {});
+  nomesTemp = Object.assign({
+    pagina_prox: "↓", pagina_ant: "↑", ordem: "F2",
+    apagar: "*", confirmar: "#", gancho: "F12"
+  }, cfg.nomes_botoes || {});
+
+  const container = document.getElementById("listaTeclasConfig");
+  container.innerHTML = ACOES_CONTROLE.map(a => `
+    <div style="border-bottom:1px solid #333; padding:10px 0;">
+      <div style="font-weight:bold; margin-bottom:6px;">${a.label}</div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="warn" style="width:auto; margin:0; padding:8px 12px;"
+                id="btnCap_${a.id}" onclick="iniciarCaptura('${a.id}')">
+          🎯 Capturar (${teclasTemp[a.id]})
+        </button>
+        ${a.temNome ? `
+        <input type="text" style="flex:1; margin:0; padding:8px; min-width:120px;"
+               placeholder="Nome/símbolo na tela"
+               value="${(nomesTemp[a.id] || '').replace(/"/g, '"')}"
+               oninput="nomesTemp['${a.id}'] = this.value">
+        ` : ''}
+      </div>
+    </div>
+  `).join("");
+}
+
+let timerCaptura = null;
+
+async function iniciarCaptura(acaoId) {
+  if (timerCaptura) clearInterval(timerCaptura);
+  acaoCapturando = acaoId;
+  const btn = document.getElementById(`btnCap_${acaoId}`);
+  if (btn) btn.innerText = "⏳ Aperte no aparelho agora...";
+
+  await fetch("/api/admin/iniciar_captura_remota", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, acao: acaoId})
+  });
+
+  timerCaptura = setInterval(async () => {
+    const res = await fetch("/api/admin/status_captura_remota", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({senha: senhaAtual})
+    });
+    const st = await res.json();
+    if (st.ultima_tecla && !st.acao) {
+      clearInterval(timerCaptura);
+      timerCaptura = null;
+      teclasTemp[acaoCapturando] = st.ultima_tecla;
+      const b = document.getElementById(`btnCap_${acaoCapturando}`);
+      if (b) b.innerText = `🎯 Capturar (${st.ultima_tecla})`;
+      acaoCapturando = null;
+    }
+  }, 600);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!acaoCapturando) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const tecla = e.key;
+  teclasTemp[acaoCapturando] = tecla;
+  const btn = document.getElementById(`btnCap_${acaoCapturando}`);
+  if (btn) btn.innerText = `🎯 Capturar (${tecla})`;
+  acaoCapturando = null;
+});
+
+async function salvarPastaMidias() {
+  const pasta_midias = document.getElementById("inputPastaMidias").value.trim();
+  const res = await fetch("/api/admin/salvar_pasta_midias", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, pasta_midias})
+  });
+  const resp = await res.json();
+  if (res.ok) alert("Pasta de mídias salva: " + resp.pasta_midias);
+  else alert(resp.erro || "Erro ao salvar pasta.");
+}
+
+async function salvarControles() {
+  const res = await fetch("/salvar_configs_lote", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      senha: senhaAtual,
+      configs: { teclas: teclasTemp, nomes_botoes: nomesTemp }
+    })
+  });
+  if (res.ok) alert("Mapeamento e nomes dos botões salvos!");
+  else alert("Erro ao salvar controles.");
 }
 
 async function carregarTudo(atualizarInputs = false) {
@@ -240,6 +380,8 @@ async function carregarTudo(atualizarInputs = false) {
     const op = dados.config.opacidade_layout !== undefined ? dados.config.opacidade_layout : 0.85;
     document.getElementById("rngOpacidade").value = op;
     document.getElementById("lblOpacidade").innerText = Math.round(op * 100) + "%";
+
+    renderizarControles(dados.config);
   }
 
   const prev = document.getElementById("previewBg");
@@ -467,6 +609,7 @@ async function adicionarMusica() {
     });
     const resp = await res.json();
     if (res.ok) {
+      const msgIgn = resp.ignorados ? ` (${resp.ignorados} duplicada(s) ignorada(s))` : "";
       alert(`${resp.quantidade} música(s) adicionada(s) como PENDENTE!`);
       document.getElementById("addNome").value = "";
       document.getElementById("addUrl").value = "";
@@ -491,4 +634,3 @@ async function alternarCfg(chave) {
 </script>
 </body>
 </html>
-

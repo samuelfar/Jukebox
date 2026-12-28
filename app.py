@@ -15,10 +15,10 @@ app = Flask(__name__)
 SENHA_ADMIN = "1977"
 
 BASE_DIR = os.path.expanduser("~/orelhao")
-MIDIAS_DIR = os.path.join(BASE_DIR, "midias")
+MIDIAS_DIR_PADRAO = os.path.join(BASE_DIR, "midias")
 CATALOGO_FILE = os.path.join(BASE_DIR, "catalogo.json")
 CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
-os.makedirs(MIDIAS_DIR, exist_ok=True)
+os.makedirs(MIDIAS_DIR_PADRAO, exist_ok=True)
 
 CONFIG_PADRAO = {
     "interromper_ao_trocar_modo": False,
@@ -31,7 +31,34 @@ CONFIG_PADRAO = {
     "proporcao_catalogo": 2.3,      # Altura relativa do catálogo vs fila (0.8 a 4.0)
     "opacidade_layout": 0.85,       # Transparência dos cards e fundo (0.15 a 1.00)
     "proporcao_video": "16/9",      # '16/9', '4/3', '1/1', '9/16', 'livre'
-    "ajuste_video": "contain"       # 'contain' (sem corte) ou 'cover' (preenche tudo)
+    "ajuste_video": "contain",      # 'contain' (sem corte) ou 'cover' (preenche tudo)
+    "pasta_midias": MIDIAS_DIR_PADRAO,
+    "teclas": {
+        "pagina_prox": "ArrowDown",
+        "pagina_ant": "ArrowUp",
+        "ordem": "F2",
+        "apagar": "Backspace",
+        "confirmar": "Enter",
+        "gancho": "F12",
+        "num_0": "0",
+        "num_1": "1",
+        "num_2": "2",
+        "num_3": "3",
+        "num_4": "4",
+        "num_5": "5",
+        "num_6": "6",
+        "num_7": "7",
+        "num_8": "8",
+        "num_9": "9"
+    },
+    "nomes_botoes": {
+        "pagina_prox": "↓",
+        "pagina_ant": "↑",
+        "ordem": "F2",
+        "apagar": "*",
+        "confirmar": "#",
+        "gancho": "F12"
+    }
 }
 
 def carregar_config():
@@ -43,6 +70,10 @@ def carregar_config():
     for k, v in CONFIG_PADRAO.items():
         if k not in cfg:
             cfg[k] = v
+        elif isinstance(v, dict) and isinstance(cfg.get(k), dict):
+            for sk, sv in v.items():
+                if sk not in cfg[k]:
+                    cfg[k][sk] = sv
     return cfg
 
 def salvar_config(cfg):
@@ -50,6 +81,16 @@ def salvar_config(cfg):
         json.dump(cfg, f, indent=2, ensure_ascii=False)
 
 CONFIG = carregar_config()
+
+def obter_pasta_midias():
+    pasta = CONFIG.get("pasta_midias") or MIDIAS_DIR_PADRAO
+    pasta = os.path.expanduser(pasta.strip())
+    try:
+        os.makedirs(pasta, exist_ok=True)
+    except Exception:
+        pasta = MIDIAS_DIR_PADRAO
+        os.makedirs(pasta, exist_ok=True)
+    return pasta
 # ============================================================
 
 MODO_ATUAL = "jukebox"
@@ -60,6 +101,7 @@ PAUSADO = False
 PLAY_SEQ = 0
 LOCK = threading.Lock()
 FILA_DOWNLOADS = queue.Queue()
+CAPTURA_TECLA = {"acao": None, "ultima_tecla": None, "atualizado_em": 0}
 
 def carregar_catalogo():
     if not os.path.exists(CATALOGO_FILE):
@@ -74,7 +116,8 @@ def salvar_catalogo(dados):
         json.dump(dados, f, indent=2, ensure_ascii=False)
 
 def limpar_arquivos_residuais(prefixo):
-    for arq in glob.glob(os.path.join(MIDIAS_DIR, f"{prefixo}*")):
+    pasta = obter_pasta_midias()
+    for arq in glob.glob(os.path.join(pasta, f"{prefixo}*")):
         try:
             os.remove(arq)
         except Exception:
@@ -150,10 +193,11 @@ def worker_downloads():
             item_encontrado["inicio_download"] = time.time()
             salvar_catalogo(cat)
             timeout_atual = int(CONFIG.get("timeout_download", 180))
+            pasta_destino = obter_pasta_midias()
 
         prefixo = f"{modo}_{codigo}"
         nome_arquivo = f"{prefixo}.mp4"
-        caminho_saida = os.path.join(MIDIAS_DIR, nome_arquivo)
+        caminho_saida = os.path.join(pasta_destino, nome_arquivo)
 
         cmd = [
             "yt-dlp",
@@ -226,7 +270,7 @@ def index():
 
 @app.route("/midia/<path:filename>")
 def servir_midia(filename):
-    return send_from_directory(MIDIAS_DIR, filename)
+    return send_from_directory(obter_pasta_midias(), filename)
 
 @app.route("/estado")
 def estado():
@@ -239,6 +283,7 @@ def estado():
 
         return jsonify({
             "modo": modo_exibicao,
+            "captura_acao": CAPTURA_TECLA["acao"],
             "aguardando_transicao": MODO_PENDENTE is not None,
             "catalogo": cat,
             "midia_atual": MIDIA_ATUAL,
@@ -383,6 +428,31 @@ def admin_player():
 
     return jsonify({"status": "ok", "pausado": PAUSADO, "midia_atual": MIDIA_ATUAL})
 
+@app.route("/api/admin/salvar_pasta_midias", methods=["POST"])
+def admin_salvar_pasta_midias():
+    dados = request.json
+    if dados.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+
+    nova_pasta = os.path.expanduser((dados.get("pasta_midias") or "").strip())
+    if not nova_pasta:
+        return jsonify({"erro": "Informe um caminho válido."}), 400
+
+    try:
+        os.makedirs(nova_pasta, exist_ok=True)
+        teste = os.path.join(nova_pasta, ".teste_escrita")
+        with open(teste, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(teste)
+    except Exception as e:
+        return jsonify({"erro": f"Sem permissão ou caminho inválido: {e}"}), 400
+
+    with LOCK:
+        CONFIG["pasta_midias"] = nova_pasta
+        salvar_config(CONFIG)
+
+    return jsonify({"status": "ok", "pasta_midias": nova_pasta})
+
 @app.route("/api/admin/adicionar", methods=["POST"])
 def admin_adicionar():
     dados = request.json
@@ -425,12 +495,20 @@ def admin_adicionar():
         return jsonify({"erro": "Nenhum vídeo válido encontrado nesse link."}), 400
 
     adicionados = []
+    ignorados = 0
     with LOCK:
         cat = carregar_catalogo()
         lista = cat.get(modo, [])
         codigos_usados = {int(x["codigo"]) for x in lista if x["codigo"].isdigit()}
+        nomes_existentes = {x["nome"].strip().lower() for x in lista}
+        urls_existentes = {x["url"].strip() for x in lista}
 
         for titulo, vid_url in itens_para_adicionar:
+            titulo_limpo = titulo.strip()
+            if titulo_limpo.lower() in nomes_existentes or vid_url.strip() in urls_existentes:
+                ignorados += 1
+                continue
+
             novo_num = 1
             while novo_num in codigos_usados:
                 novo_num += 1
@@ -439,19 +517,25 @@ def admin_adicionar():
 
             lista.append({
                 "codigo": novo_codigo,
-                "nome": titulo,
+                "nome": titulo_limpo,
                 "url": vid_url,
                 "status": "pendente",
                 "arquivo": ""
             })
+            nomes_existentes.add(titulo_limpo.lower())
+            urls_existentes.add(vid_url.strip())
             adicionados.append(novo_codigo)
             FILA_DOWNLOADS.put((modo, novo_codigo, vid_url))
 
         cat[modo] = sorted(lista, key=lambda x: x["codigo"])
         salvar_catalogo(cat)
 
-    return jsonify({"status": "ok", "quantidade": len(adicionados), "codigos": adicionados})
-
+    return jsonify({
+        "status": "ok",
+        "quantidade": len(adicionados),
+        "ignorados": ignorados,
+        "codigos": adicionados
+    })
 @app.route("/api/admin/remover_lote", methods=["POST"])
 def admin_remover_lote():
     dados = request.json
@@ -500,7 +584,7 @@ def admin_upload_bg():
     with LOCK:
         limpar_arquivos_residuais("custom_bg_")
         nome_salvo = f"custom_bg_{int(time.time())}{ext}"
-        caminho = os.path.join(MIDIAS_DIR, nome_salvo)
+        caminho = os.path.join(obter_pasta_midias(), nome_salvo)
         arquivo.save(caminho)
         CONFIG["bg_image"] = nome_salvo
         salvar_config(CONFIG)
@@ -516,7 +600,35 @@ def admin_remover_bg():
         CONFIG["bg_image"] = ""
         salvar_config(CONFIG)
     return jsonify({"status": "ok"})
+@app.route("/api/admin/iniciar_captura_remota", methods=["POST"])
+def admin_iniciar_captura_remota():
+    dados = request.json
+    if dados.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+    with LOCK:
+        CAPTURA_TECLA["acao"] = dados.get("acao")
+        CAPTURA_TECLA["ultima_tecla"] = None
+        CAPTURA_TECLA["atualizado_em"] = time.time()
+    return jsonify({"status": "ok", "captura": CAPTURA_TECLA})
+
+@app.route("/api/admin/status_captura_remota", methods=["POST"])
+def admin_status_captura_remota():
+    if request.json.get("senha") != SENHA_ADMIN:
+        return jsonify({"erro": "Senha incorreta"}), 401
+    with LOCK:
+        return jsonify(CAPTURA_TECLA)
+
+@app.route("/api/registrar_tecla_capturada", methods=["POST"])
+def registrar_tecla_capturada():
+    dados = request.json
+    tecla = dados.get("tecla")
+    with LOCK:
+        if CAPTURA_TECLA["acao"] and tecla:
+            CAPTURA_TECLA["ultima_tecla"] = tecla
+            CAPTURA_TECLA["acao"] = None
+            CAPTURA_TECLA["atualizado_em"] = time.time()
+            return jsonify({"status": "ok", "tecla": tecla})
+    return jsonify({"status": "ignorado"})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
-
