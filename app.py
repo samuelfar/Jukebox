@@ -26,6 +26,7 @@ CONFIG_PADRAO = {
     "interromper_ao_trocar_modo": False,
     "auto_dj_jukebox": True,
     "interromper_auto_dj": False,
+    "qualidade_video": "720",       # '360', '480', '720', '1080', '2160' (4K)
     "timeout_download": 180,
     "normalizar_volume": False,     # Aplica loudnorm via ffmpeg ao baixar
     "modo_gancho": "alternar",      # 'alternar' (clique) ou 'segurar' (hold)
@@ -53,9 +54,13 @@ CONFIG_PADRAO = {
         "num_6": "6",
         "num_7": "7",
         "num_8": "8",
-        "num_9": "9"
+        "num_9": "9",
+        "desligar": "d",
+        "reiniciar": "r"
     },
     "nomes_botoes": {
+        "desligar": "PWR",
+        "reiniciar": "RST"
         "pagina_prox": "↓",
         "pagina_ant": "↑",
         "ordem": "F2",
@@ -230,6 +235,9 @@ def worker_downloads():
             timeout_atual = int(CONFIG.get("timeout_download", 180))
             pasta_destino = obter_pasta_midias()
             normalizar = bool(CONFIG.get("normalizar_volume", False))
+            qualidade = str(CONFIG.get("qualidade_video", "720")).strip()
+            if qualidade not in ["360", "480", "720", "1080", "2160"]:
+                qualidade = "720"
 
         prefixo = f"{modo}_{codigo}"
         nome_arquivo = f"{prefixo}.mp4"
@@ -237,7 +245,7 @@ def worker_downloads():
 
         cmd = [
             "yt-dlp",
-            "-f", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best",
+            "-f", f"bestvideo[height<={qualidade}][ext=mp4]+bestaudio[ext=m4a]/best[height<={qualidade}][ext=mp4]/best",
             "--merge-output-format", "mp4",
             "-o", caminho_saida,
             "--no-playlist",
@@ -813,6 +821,31 @@ def registrar_tecla_capturada():
             CAPTURA_TECLA["atualizado_em"] = time.time()
             return jsonify({"status": "ok", "tecla": tecla})
     return jsonify({"status": "ignorado"})
+
+def executar_acao_energia(acao):
+    if acao == "desligar":
+        subprocess.Popen(["sudo", "-n", "systemctl", "poweroff"])
+    elif acao == "reiniciar":
+        subprocess.Popen(["sudo", "-n", "systemctl", "reboot"])
+
+@app.route("/api/admin/energia", methods=["POST"])
+def admin_energia():
+    dados = request.json or {}
+    if not verificar_senha(dados.get("senha")):
+        return jsonify({"erro": "Senha incorreta"}), 401
+    acao = dados.get("acao")
+    if acao not in ["desligar", "reiniciar"]:
+        return jsonify({"erro": "Ação inválida"}), 400
+    executar_acao_energia(acao)
+    return jsonify({"status": "ok", "mensagem": f"Executando {acao}..."})
+
+@app.route("/acao_energia_tecla", methods=["POST"])
+def acao_energia_tecla():
+    acao = (request.json or {}).get("acao")
+    if acao not in ["desligar", "reiniciar"]:
+        return jsonify({"erro": "Ação inválida"}), 400
+    executar_acao_energia(acao)
+    return jsonify({"status": "ok", "mensagem": f"Executando {acao}..."})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)

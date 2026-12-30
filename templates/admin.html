@@ -249,7 +249,24 @@
         <button class="sec" onclick="salvarTimeout()">Salvar</button>
       </div>
 
+      <label>Qualidade máxima dos vídeos ao baixar:</label>
+      <select id="selQualidadeVideo" onchange="salvarQualidadeVideo()">
+        <option value="360">360p (Super leve — ideal p/ netbook/TV Box antiga)</option>
+        <option value="480">480p (Leve — ótimo p/ HP Pavilion dm1)</option>
+        <option value="720">720p (HD padrão)</option>
+        <option value="1080">1080p (Full HD)</option>
+        <option value="2160">4K / 2160p (Máxima qualidade)</option>
+      </select>
+
       <button class="warn" style="margin-top: 12px;" onclick="limparPendentes()">🧹 Remover Todas as Pendentes</button>
+    </div>
+
+    <div class="card">
+      <h3>⏻ Energia do Aparelho</h3>
+      <div style="display:flex; gap:8px;">
+        <button class="warn" onclick="acaoEnergia('reiniciar')">🔄 Reiniciar Sistema</button>
+        <button class="del-lote" style="margin-top:8px;" onclick="acaoEnergia('desligar')">⏻ Desligar Sistema</button>
+      </div>
     </div>
 
     <div class="card">
@@ -269,6 +286,8 @@ let catalogoCache = { jukebox: [], karaoke: [] };
 let audioCache = { sinks: [], sources: [] };
 
 const ACOES_CONTROLE = [
+  { id: "desligar",  label: "Desligar Sistema", temNome: true },
+  { id: "reiniciar", label: "Reiniciar Sistema", temNome: true },
   { id: "pagina_prox", label: "Próxima Página", temNome: true },
   { id: "pagina_ant",  label: "Página Anterior", temNome: true },
   { id: "ordem",       label: "Alternar Ordenação", temNome: true },
@@ -519,6 +538,7 @@ async function carregarTudo(atualizarInputs = false) {
     document.getElementById("selOrdemPadrao").value = dados.config.ordem_padrao || "codigo";
     document.getElementById("selProporcaoVideo").value = dados.config.proporcao_video || "16/9";
     document.getElementById("selAjusteVideo").value = dados.config.ajuste_video || "contain";
+    document.getElementById("selQualidadeVideo").value = String(dados.config.qualidade_video || "720");
 
     const itensPag = dados.config.itens_por_pagina || 10;
     document.getElementById("rngItensPag").value = itensPag;
@@ -550,6 +570,27 @@ async function carregarTudo(atualizarInputs = false) {
   catalogoCache = dados.catalogo || { jukebox: [], karaoke: [] };
   renderizarListasArmazenadas();
   return true;
+}
+
+async function salvarQualidadeVideo() {
+  const qualidade_video = document.getElementById("selQualidadeVideo").value;
+  await fetch("/salvar_configs_lote", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, configs: {qualidade_video}})
+  });
+  alert(`Qualidade de download definida para ${qualidade_video}p!`);
+}
+
+async function acaoEnergia(acao) {
+  const texto = acao === "desligar" ? "DESLIGAR" : "REINICIAR";
+  if (!confirm(`Tem certeza que deseja ${texto} o computador/TV Box agora?`)) return;
+  const res = await fetch("/api/admin/energia", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, acao})
+  });
+  if (!res.ok) alert("Erro ao executar ação de energia.");
 }
 
 async function comandoPlayer(acao, indice = null) {

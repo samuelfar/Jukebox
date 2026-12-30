@@ -603,6 +603,27 @@ document.addEventListener('keydown', async (e) => {
     return;
   }
 
+  if (mapaTeclas.desligar && k === mapaTeclas.desligar) {
+    e.preventDefault();
+    document.getElementById('statusMsg').innerText = "Desligando o sistema...";
+    await fetch('/acao_energia_tecla', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({acao: 'desligar'})
+    });
+    return;
+  }
+  if (mapaTeclas.reiniciar && k === mapaTeclas.reiniciar) {
+    e.preventDefault();
+    document.getElementById('statusMsg').innerText = "Reiniciando o sistema...";
+    await fetch('/acao_energia_tecla', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({acao: 'reiniciar'})
+    });
+    return;
+  }
+
   let digitoMapeado = null;
   for (let d = 0; d <= 9; d++) {
     if (k === mapaTeclas[`num_${d}`]) {
