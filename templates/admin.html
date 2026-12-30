@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Admin - Orelhão Rock</title>
 <style>
-  body { background: #121212; color: #f1f1f1; font-family: Arial, sans-serif; margin: 0; padding: 16px; }
+  body { background: #121212; color: #f1f1f1; font-family: Arial, sans-serif; margin: 0; padding: 14px; }
   h2, h3 { color: #e63946; margin-top: 0; }
   .card { background: #1e1e1e; padding: 16px; border-radius: 8px; margin-bottom: 16px; }
   input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="file"], select, button {
@@ -18,16 +18,29 @@
   button:disabled { opacity: 0.5; }
   button.sec { background: #457b9d; }
   button.warn { background: #b45309; }
+  button.mini { width: auto; padding: 6px 10px; margin: 0; font-size: 13px; }
   button.del-lote { background: #9b2226; margin-top: 10px; }
+  .tabs {
+    display: flex; gap: 6px; overflow-x: auto; margin-bottom: 14px;
+    padding-bottom: 6px; border-bottom: 1px solid #333;
+  }
+  .tab-btn {
+    width: auto; margin: 0; padding: 10px 14px; background: #252525;
+    border: 1px solid #333; border-radius: 6px; font-size: 14px; white-space: nowrap;
+  }
+  .tab-btn.ativo { background: #e63946; border-color: #e63946; }
+  .tab-panel { display: none; }
+  .tab-panel.ativo { display: block; }
   .linha-timeout { display: flex; gap: 10px; align-items: center; }
   .linha-timeout input { margin: 0; flex: 1; }
   .linha-timeout button { margin: 0; width: auto; padding: 12px 18px; }
   .cabecalho-lista { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
   .barra-filtro { display: flex; gap: 8px; margin-bottom: 10px; }
   .barra-filtro select, .barra-filtro input { margin: 0; padding: 8px 10px; font-size: 14px; }
-  .item-lista { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid #333; gap: 12px; }
+  .item-lista { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid #333; gap: 10px; }
   .item-lista input[type="checkbox"] { width: 22px; height: 22px; margin: 0; flex-shrink: 0; accent-color: #e63946; }
   .item-info { flex: 1; word-break: break-word; }
+  .item-acoes { display: flex; gap: 4px; flex-shrink: 0; }
   .status-tag { font-size: 12px; padding: 2px 6px; border-radius: 4px; background: #333; display: inline-block; margin-left: 4px; }
   .status-tag.pendente { background: #52525b; color: #fff; }
   .status-tag.baixando { background: #d97706; color: #fff; }
@@ -46,143 +59,205 @@
 
 <div id="telaAdmin" class="hidden">
 
-  <div class="card">
-    <h3>🎛️ Controle de Mídia (Ao Vivo)</h3>
-    <div style="margin-bottom: 10px;">
-      <span style="opacity:0.7; font-size:13px;">TOCANDO AGORA:</span>
-      <div id="adminTocandoAgora" style="font-size:16px; font-weight:bold; color:#ffd166; margin-top:4px;">Nenhuma</div>
-    </div>
-    <div style="display:flex; gap:8px;">
-      <button class="sec" id="btnAdminPause" onclick="comandoPlayer('toggle_pause')">⏸️ Pausar</button>
-      <button onclick="comandoPlayer('proxima')">⏭️ Próxima</button>
-      <button class="warn" onclick="comandoPlayer('parar')">⏹️ Parar</button>
-    </div>
-    <div style="margin-top:10px;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span style="opacity:0.7; font-size:13px;">FILA ESCOLHIDA:</span>
-        <button class="del-lote" style="width:auto; padding:6px 10px; margin:0; font-size:12px;" onclick="comandoPlayer('limpar_fila')">🧹 Limpar Fila</button>
+  <div class="tabs">
+    <button class="tab-btn ativo" onclick="abrirAba('aovivo', this)">🎛️ Ao Vivo</button>
+    <button class="tab-btn" onclick="abrirAba('adicionar', this)">➕ Adicionar</button>
+    <button class="tab-btn" onclick="abrirAba('catalogos', this)">📀 Catálogos</button>
+    <button class="tab-btn" onclick="abrirAba('audio', this)">🔊 Áudio</button>
+    <button class="tab-btn" onclick="abrirAba('controles', this)">🎮 Controles</button>
+    <button class="tab-btn" onclick="abrirAba('sistema', this)">⚙️ Sistema</button>
+  </div>
+
+  <!-- ABA 1: AO VIVO -->
+  <div id="aba_aovivo" class="tab-panel ativo">
+    <div class="card">
+      <h3>🎛️ Controle de Mídia (Ao Vivo)</h3>
+      <div style="margin-bottom: 10px;">
+        <span style="opacity:0.7; font-size:13px;">TOCANDO AGORA:</span>
+        <div id="adminTocandoAgora" style="font-size:16px; font-weight:bold; color:#ffd166; margin-top:4px;">Nenhuma</div>
       </div>
-      <div id="adminFilaLista" style="margin-top:6px; font-size:14px;"></div>
+      <div style="display:flex; gap:8px;">
+        <button class="sec" id="btnAdminPause" onclick="comandoPlayer('toggle_pause')">⏸️ Pausar</button>
+        <button onclick="comandoPlayer('proxima')">⏭️ Próxima</button>
+        <button class="warn" onclick="comandoPlayer('parar')">⏹️ Parar</button>
+      </div>
+      <div style="margin-top:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="opacity:0.7; font-size:13px;">FILA ESCOLHIDA:</span>
+          <button class="del-lote mini" onclick="comandoPlayer('limpar_fila')">🧹 Limpar Fila</button>
+        </div>
+        <div id="adminFilaLista" style="margin-top:6px; font-size:14px;"></div>
+      </div>
     </div>
   </div>
 
-  <div class="card">
-    <h3>➕ Adicionar Vídeo ou Playlist</h3>
-    <select id="addModo">
-      <option value="jukebox">📞 Jukebox (Clipes/Músicas)</option>
-      <option value="karaoke">🎤 Karaokê (Vídeos com Letra)</option>
-    </select>
-    <input type="url" id="addUrl" placeholder="Cole o link do vídeo ou playlist aqui">
-    <input type="text" id="addNome" placeholder="Nome (Opcional - puxa automático do link)">
-    <button id="btnSalvar" onclick="adicionarMusica()">Buscar e Enfileirar</button>
-  </div>
-
-  <div class="card">
-    <h3>💾 Armazenamento (Pendrive / SD / HD Externo)</h3>
-    <label>Caminho da pasta onde as mídias serão salvas:</label>
-    <input type="text" id="inputPastaMidias" placeholder="Ex: /mnt/pendrive/midias ou ~/orelhao/midias">
-    <button class="sec" onclick="salvarPastaMidias()">💾 Salvar Pasta de Mídias</button>
-  </div>
-
-  <div class="card">
-    <h3>🎮 Controle Remoto / Teclado Dinâmico</h3>
-    <p style="font-size:13px; color:#ccc; margin-top:0;">
-      Clique em <strong>Capturar</strong> e aperte o botão desejado no controle remoto da TV Box, teclado ou orelhão.
-    </p>
-    <div id="listaTeclasConfig"></div>
-    <button class="sec" onclick="salvarControles()">💾 Salvar Mapeamento e Nomes</button>
-  </div>
-
-  <div class="card">
-    <h3>🎨 Aparência, Layout & Ordenação da Tela</h3>
-    <label>Ordenação Padrão ao Ligar (também salva se mudar na tela):</label>
-    <select id="selOrdemPadrao">
-      <option value="codigo">🔢 Código Numérico (0-9)</option>
-      <option value="az_artista">🔤 Ordem Alfabética (Artista / Título)</option>
-      <option value="az_musica">🎵 Ordem Alfabética (Nome da Música após "-")</option>
-    </select>
-
-    <label>Proporção da Janela de Vídeo:</label>
-    <select id="selProporcaoVideo">
-      <option value="16/9">📺 Widescreen (16:9)</option>
-      <option value="4/3">🖥️ Clássico / Tubo (4:3)</option>
-      <option value="1/1">⬜ Quadrado (1:1)</option>
-      <option value="9/16">📱 Vertical (9:16)</option>
-      <option value="livre">↔️ Preencher todo o espaço</option>
-    </select>
-
-    <label>Ajuste do Vídeo na Moldura:</label>
-    <select id="selAjusteVideo">
-      <option value="contain">🖼️ Inteiro sem cortes (barras pretas se precisar)</option>
-      <option value="cover">🔍 Preencher moldura (corta sobras)</option>
-    </select>
-
-    <label>Músicas por página no catálogo: <strong id="lblItensPag">10</strong></label>
-    <input type="range" id="rngItensPag" min="5" max="20" step="1" value="10" oninput="document.getElementById('lblItensPag').innerText = this.value">
-
-    <label>Altura do Catálogo vs. Próximas na Fila: <strong id="lblPropCat">2.3x</strong></label>
-    <input type="range" id="rngPropCat" min="0.8" max="4.0" step="0.1" value="2.3" oninput="document.getElementById('lblPropCat').innerText = parseFloat(this.value).toFixed(1) + 'x'">
-
-    <label>Opacidade do Layout (Transparência do Fundo): <strong id="lblOpacidade">85%</strong></label>
-    <input type="range" id="rngOpacidade" min="0.15" max="1.0" step="0.05" value="0.85" oninput="document.getElementById('lblOpacidade').innerText = Math.round(this.value * 100) + '%'">
-
-    <button class="sec" onclick="salvarLayout()">💾 Salvar Ajustes de Tela</button>
-    <hr style="border-color:#333; margin: 16px 0;">
-
-    <label>Imagem de Fundo (Background):</label>
-    <input type="file" id="inputBgFile" accept="image/*">
-    <button class="sec" id="btnUploadBg" onclick="enviarBg()">Aplicar Imagem de Fundo</button>
-    <button class="del-lote" id="btnRemoverBg" onclick="removerBg()" style="display:none;">Remover Imagem de Fundo</button>
-    <img id="previewBg" class="preview-bg" style="display:none;" alt="Fundo atual">
-  </div>
-
-  <div class="card">
-    <h3>⚙️ Comportamento & Downloads</h3>
-    <button class="sec" id="btnCorte" onclick="alternarCfg('interromper_ao_trocar_modo')">Carregando...</button>
-    <button class="sec" id="btnAutoDj" onclick="alternarCfg('auto_dj_jukebox')">Carregando...</button>
-    <button class="sec" id="btnCorteDj" onclick="alternarCfg('interromper_auto_dj')">Carregando...</button>
-
-    <label>Tempo limite por download (segundos):</label>
-    <div class="linha-timeout">
-      <input type="number" id="inputTimeout" min="30" max="1800" value="180">
-      <button class="sec" onclick="salvarTimeout()">Salvar</button>
-    </div>
-
-    <button class="warn" style="margin-top: 12px;" onclick="limparPendentes()">🧹 Remover Todas as Pendentes</button>
-  </div>
-
-  <div class="card">
-    <div class="cabecalho-lista">
-      <h3 style="margin:0;">📞 Catálogo Jukebox</h3>
-      <label style="margin:0;"><input type="checkbox" onchange="marcarTodos('jukebox', this.checked)"> Todas</label>
-    </div>
-    <div class="barra-filtro">
-      <select id="ordemJukebox" onchange="renderizarListasArmazenadas()">
-        <option value="codigo">🔢 Código</option>
-        <option value="az_artista">🔤 A-Z Artista/Título</option>
-        <option value="az_musica">🎵 A-Z Música</option>
+  <!-- ABA 2: ADICIONAR -->
+  <div id="aba_adicionar" class="tab-panel">
+    <div class="card">
+      <h3>➕ Adicionar Vídeo ou Playlist</h3>
+      <select id="addModo">
+        <option value="jukebox">📞 Jukebox (Clipes/Músicas)</option>
+        <option value="karaoke">🎤 Karaokê (Vídeos com Letra)</option>
       </select>
-      <input type="text" id="buscaJukebox" placeholder="Filtrar..." oninput="renderizarListasArmazenadas()">
+      <input type="url" id="addUrl" placeholder="Cole o link do vídeo ou playlist aqui">
+      <input type="text" id="addNome" placeholder="Nome (Opcional - puxa automático do link)">
+      <button id="btnSalvar" onclick="adicionarMusica()">Buscar e Enfileirar</button>
     </div>
-    <div id="listaJukebox"></div>
-    <button class="del-lote" id="btnDelJukebox" onclick="removerSelecionados('jukebox')">🗑️ Excluir Selecionadas (0)</button>
   </div>
 
-  <div class="card">
-    <div class="cabecalho-lista">
-      <h3 style="margin:0;">🎤 Catálogo Karaokê</h3>
-      <label style="margin:0;"><input type="checkbox" onchange="marcarTodos('karaoke', this.checked)"> Todas</label>
+  <!-- ABA 3: CATÁLOGOS -->
+  <div id="aba_catalogos" class="tab-panel">
+    <div class="card">
+      <div class="cabecalho-lista">
+        <h3 style="margin:0;">📞 Catálogo Jukebox</h3>
+        <label style="margin:0;"><input type="checkbox" onchange="marcarTodos('jukebox', this.checked)"> Todas</label>
+      </div>
+      <div class="barra-filtro">
+        <select id="ordemJukebox" onchange="renderizarListasArmazenadas()">
+          <option value="codigo">🔢 Código</option>
+          <option value="az_artista">🔤 A-Z Artista/Título</option>
+          <option value="az_musica">🎵 A-Z Música</option>
+        </select>
+        <input type="text" id="buscaJukebox" placeholder="Filtrar..." oninput="renderizarListasArmazenadas()">
+      </div>
+      <div id="listaJukebox"></div>
+      <button class="del-lote" id="btnDelJukebox" onclick="removerSelecionados('jukebox')">🗑️ Excluir Selecionadas (0)</button>
     </div>
-    <div class="barra-filtro">
-      <select id="ordemKaraoke" onchange="renderizarListasArmazenadas()">
-        <option value="codigo">🔢 Código</option>
-        <option value="az_artista">🔤 A-Z Artista/Título</option>
-        <option value="az_musica">🎵 A-Z Música</option>
+
+    <div class="card">
+      <div class="cabecalho-lista">
+        <h3 style="margin:0;">🎤 Catálogo Karaokê</h3>
+        <label style="margin:0;"><input type="checkbox" onchange="marcarTodos('karaoke', this.checked)"> Todas</label>
+      </div>
+      <div class="barra-filtro">
+        <select id="ordemKaraoke" onchange="renderizarListasArmazenadas()">
+          <option value="codigo">🔢 Código</option>
+          <option value="az_artista">🔤 A-Z Artista/Título</option>
+          <option value="az_musica">🎵 A-Z Música</option>
+        </select>
+        <input type="text" id="buscaKaraoke" placeholder="Filtrar..." oninput="renderizarListasArmazenadas()">
+      </div>
+      <div id="listaKaraoke"></div>
+      <button class="del-lote" id="btnDelKaraoke" onclick="removerSelecionados('karaoke')">🗑️ Excluir Selecionadas (0)</button>
+    </div>
+  </div>
+
+  <!-- ABA 4: ÁUDIO -->
+  <div id="aba_audio" class="tab-panel">
+    <div class="card">
+      <h3>🔊 Áudio & Microfone (Saída / Entrada)</h3>
+
+      <label>Interface de Saída (Som interno, HDMI, USB):</label>
+      <select id="selAudioSink" onchange="aoTrocarDispositivoAudio('sink')"></select>
+      <label>Volume de Saída: <strong id="lblVolSink">100%</strong></label>
+      <input type="range" id="rngVolSink" min="0" max="150" step="1" value="100"
+             oninput="document.getElementById('lblVolSink').innerText = this.value + '%'">
+      <button class="sec" onclick="aplicarAudio('sink')">🔊 Aplicar Saída & Volume</button>
+
+      <hr style="border-color:#333; margin: 16px 0;">
+
+      <label>Interface de Entrada (Microfone):</label>
+      <select id="selAudioSource" onchange="aoTrocarDispositivoAudio('source')"></select>
+      <label>Sensibilidade / Volume do Mic: <strong id="lblVolSource">100%</strong></label>
+      <input type="range" id="rngVolSource" min="0" max="150" step="1" value="100"
+             oninput="document.getElementById('lblVolSource').innerText = this.value + '%'">
+      <button class="sec" onclick="aplicarAudio('source')">🎤 Aplicar Microfone & Sensibilidade</button>
+
+      <button class="warn" style="margin-top:8px;" onclick="carregarAudio()">🔄 Atualizar Lista de Dispositivos</button>
+    </div>
+  </div>
+
+  <!-- ABA 5: CONTROLES -->
+  <div id="aba_controles" class="tab-panel">
+    <div class="card">
+      <h3>🎮 Controle Remoto / Teclado Dinâmico</h3>
+      <label>Modo do Botão de Gancho / Karaokê:</label>
+      <select id="selModoGancho" onchange="salvarModoGancho()">
+        <option value="alternar">🔘 Alternar (um toque liga, outro desliga)</option>
+        <option value="segurar">✊ Manter pressionado (segurar = Karaokê, soltar = Jukebox)</option>
       </select>
-      <input type="text" id="buscaKaraoke" placeholder="Filtrar..." oninput="renderizarListasArmazenadas()">
+      <p style="font-size:13px; color:#ccc; margin-top:4px;">
+        Clique em <strong>Capturar</strong> e aperte o botão desejado no controle remoto da TV Box, teclado ou orelhão.
+      </p>
+      <div id="listaTeclasConfig"></div>
+      <button class="sec" onclick="salvarControles()">💾 Salvar Mapeamento e Nomes</button>
     </div>
-    <div id="listaKaraoke"></div>
-    <button class="del-lote" id="btnDelKaraoke" onclick="removerSelecionados('karaoke')">🗑️ Excluir Selecionadas (0)</button>
+  </div>
+
+  <!-- ABA 6: SISTEMA -->
+  <div id="aba_sistema" class="tab-panel">
+    <div class="card">
+      <h3>💾 Armazenamento (Pendrive / SD / HD Externo)</h3>
+      <label>Caminho da pasta onde as mídias serão salvas:</label>
+      <input type="text" id="inputPastaMidias" placeholder="Ex: /mnt/pendrive/midias ou ~/orelhao/midias">
+      <button class="sec" onclick="salvarPastaMidias()">💾 Salvar Pasta de Mídias</button>
+    </div>
+
+    <div class="card">
+      <h3>🎨 Aparência, Layout & Ordenação da Tela</h3>
+      <label>Ordenação Padrão ao Ligar (também salva se mudar na tela):</label>
+      <select id="selOrdemPadrao">
+        <option value="codigo">🔢 Código Numérico (0-9)</option>
+        <option value="az_artista">🔤 Ordem Alfabética (Artista / Título)</option>
+        <option value="az_musica">🎵 Ordem Alfabética (Nome da Música após "-")</option>
+      </select>
+
+      <label>Proporção da Janela de Vídeo:</label>
+      <select id="selProporcaoVideo">
+        <option value="16/9">📺 Widescreen (16:9)</option>
+        <option value="4/3">🖥️ Clássico / Tubo (4:3)</option>
+        <option value="1/1">⬜ Quadrado (1:1)</option>
+        <option value="9/16">📱 Vertical (9:16)</option>
+        <option value="livre">↔️ Preencher todo o espaço</option>
+      </select>
+
+      <label>Ajuste do Vídeo na Moldura:</label>
+      <select id="selAjusteVideo">
+        <option value="contain">🖼️ Inteiro sem cortes (barras pretas se precisar)</option>
+        <option value="cover">🔍 Preencher moldura (corta sobras)</option>
+      </select>
+
+      <label>Músicas por página no catálogo: <strong id="lblItensPag">10</strong></label>
+      <input type="range" id="rngItensPag" min="5" max="20" step="1" value="10" oninput="document.getElementById('lblItensPag').innerText = this.value">
+
+      <label>Altura do Catálogo vs. Próximas na Fila: <strong id="lblPropCat">2.3x</strong></label>
+      <input type="range" id="rngPropCat" min="0.8" max="4.0" step="0.1" value="2.3" oninput="document.getElementById('lblPropCat').innerText = parseFloat(this.value).toFixed(1) + 'x'">
+
+      <label>Opacidade do Layout (Transparência do Fundo): <strong id="lblOpacidade">85%</strong></label>
+      <input type="range" id="rngOpacidade" min="0.15" max="1.0" step="0.05" value="0.85" oninput="document.getElementById('lblOpacidade').innerText = Math.round(this.value * 100) + '%'">
+
+      <button class="sec" onclick="salvarLayout()">💾 Salvar Ajustes de Tela</button>
+      <hr style="border-color:#333; margin: 16px 0;">
+
+      <label>Imagem de Fundo (Background):</label>
+      <input type="file" id="inputBgFile" accept="image/*">
+      <button class="sec" id="btnUploadBg" onclick="enviarBg()">Aplicar Imagem de Fundo</button>
+      <button class="del-lote" id="btnRemoverBg" onclick="removerBg()" style="display:none;">Remover Imagem de Fundo</button>
+      <img id="previewBg" class="preview-bg" style="display:none;" alt="Fundo atual">
+    </div>
+
+    <div class="card">
+      <h3>⚙️ Comportamento & Downloads</h3>
+      <button class="sec" id="btnCorte" onclick="alternarCfg('interromper_ao_trocar_modo')">Carregando...</button>
+      <button class="sec" id="btnAutoDj" onclick="alternarCfg('auto_dj_jukebox')">Carregando...</button>
+      <button class="sec" id="btnCorteDj" onclick="alternarCfg('interromper_auto_dj')">Carregando...</button>
+      <button class="sec" id="btnNormVol" onclick="alternarCfg('normalizar_volume')">Carregando...</button>
+
+      <label>Tempo limite por download (segundos):</label>
+      <div class="linha-timeout">
+        <input type="number" id="inputTimeout" min="30" max="1800" value="180">
+        <button class="sec" onclick="salvarTimeout()">Salvar</button>
+      </div>
+
+      <button class="warn" style="margin-top: 12px;" onclick="limparPendentes()">🧹 Remover Todas as Pendentes</button>
+    </div>
+
+    <div class="card">
+      <h3>🔑 Alterar Senha / PIN do Admin</h3>
+      <input type="password" id="inputNovaSenha" placeholder="Nova senha (mínimo 4 caracteres)">
+      <input type="password" id="inputNovaSenhaConf" placeholder="Confirme a nova senha">
+      <button class="sec" onclick="alterarSenha()">🔐 Salvar Nova Senha</button>
+    </div>
   </div>
 
 </div>
@@ -191,14 +266,15 @@
 let senhaAtual = "";
 let selecionados = { jukebox: new Set(), karaoke: new Set() };
 let catalogoCache = { jukebox: [], karaoke: [] };
+let audioCache = { sinks: [], sources: [] };
 
 const ACOES_CONTROLE = [
-  { id: "pagina_prox", label: "Próxima Página" },
-  { id: "pagina_ant",  label: "Página Anterior" },
-  { id: "ordem",       label: "Alternar Ordenação" },
-  { id: "apagar",      label: "Apagar Dígito" },
-  { id: "confirmar",   label: "Confirmar / Tocar" },
-  { id: "gancho",      label: "Alternar Modo (Jukebox ↔ Karaokê)" },
+  { id: "pagina_prox", label: "Próxima Página", temNome: true },
+  { id: "pagina_ant",  label: "Página Anterior", temNome: true },
+  { id: "ordem",       label: "Alternar Ordenação", temNome: true },
+  { id: "apagar",      label: "Apagar Dígito", temNome: true },
+  { id: "confirmar",   label: "Confirmar / Tocar", temNome: true },
+  { id: "gancho",      label: "Alternar Modo (Jukebox ↔ Karaokê)", temNome: true },
   { id: "num_1", label: "Tecla 1", temNome: false },
   { id: "num_2", label: "Tecla 2", temNome: false },
   { id: "num_3", label: "Tecla 3", temNome: false },
@@ -214,6 +290,15 @@ const ACOES_CONTROLE = [
 let teclasTemp = {};
 let nomesTemp = {};
 let acaoCapturando = null;
+let timerCaptura = null;
+
+function abrirAba(nome, btnEl) {
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("ativo"));
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("ativo"));
+  document.getElementById("aba_" + nome).classList.add("ativo");
+  if (btnEl) btnEl.classList.add("ativo");
+  if (nome === "audio") carregarAudio();
+}
 
 async function entrar() {
   senhaAtual = document.getElementById("inputSenha").value;
@@ -229,6 +314,7 @@ async function entrar() {
 
 function renderizarControles(cfg) {
   document.getElementById("inputPastaMidias").value = cfg.pasta_midias || "";
+  document.getElementById("selModoGancho").value = cfg.modo_gancho || "alternar";
   teclasTemp = Object.assign({
     pagina_prox: "ArrowDown", pagina_ant: "ArrowUp", ordem: "F2",
     apagar: "Backspace", confirmar: "Enter", gancho: "F12",
@@ -260,8 +346,6 @@ function renderizarControles(cfg) {
   `).join("");
 }
 
-let timerCaptura = null;
-
 async function iniciarCaptura(acaoId) {
   if (timerCaptura) clearInterval(timerCaptura);
   acaoCapturando = acaoId;
@@ -292,16 +376,14 @@ async function iniciarCaptura(acaoId) {
   }, 600);
 }
 
-document.addEventListener("keydown", (e) => {
-  if (!acaoCapturando) return;
-  e.preventDefault();
-  e.stopPropagation();
-  const tecla = e.key;
-  teclasTemp[acaoCapturando] = tecla;
-  const btn = document.getElementById(`btnCap_${acaoCapturando}`);
-  if (btn) btn.innerText = `🎯 Capturar (${tecla})`;
-  acaoCapturando = null;
-});
+async function salvarModoGancho() {
+  const modo_gancho = document.getElementById("selModoGancho").value;
+  await fetch("/salvar_configs_lote", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, configs: {modo_gancho}})
+  });
+}
 
 async function salvarPastaMidias() {
   const pasta_midias = document.getElementById("inputPastaMidias").value.trim();
@@ -321,11 +403,75 @@ async function salvarControles() {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({
       senha: senhaAtual,
-      configs: { teclas: teclasTemp, nomes_botoes: nomesTemp }
+      configs: {
+        teclas: teclasTemp,
+        nomes_botoes: nomesTemp,
+        modo_gancho: document.getElementById("selModoGancho").value
+      }
     })
   });
   if (res.ok) alert("Mapeamento e nomes dos botões salvos!");
   else alert("Erro ao salvar controles.");
+}
+
+async function carregarAudio() {
+  const res = await fetch("/api/admin/audio_listar", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual})
+  });
+  if (!res.ok) return;
+  const dados = await res.json();
+  audioCache.sinks = dados.sinks || [];
+  audioCache.sources = dados.sources || [];
+
+  const selSink = document.getElementById("selAudioSink");
+  selSink.innerHTML = audioCache.sinks.map(s =>
+    `<option value="${s.name}" ${s.name === dados.sink_padrao ? "selected" : ""}>${s.description || s.name}</option>`
+  ).join("") || `<option value="">Nenhuma saída detectada</option>`;
+
+  const selSrc = document.getElementById("selAudioSource");
+  selSrc.innerHTML = audioCache.sources.map(s =>
+    `<option value="${s.name}" ${s.name === dados.source_padrao ? "selected" : ""}>${s.description || s.name}</option>`
+  ).join("") || `<option value="">Nenhum microfone detectado</option>`;
+
+  aoTrocarDispositivoAudio("sink");
+  aoTrocarDispositivoAudio("source");
+}
+
+function aoTrocarDispositivoAudio(tipo) {
+  const lista = tipo === "sink" ? audioCache.sinks : audioCache.sources;
+  const sel = document.getElementById(tipo === "sink" ? "selAudioSink" : "selAudioSource");
+  const item = lista.find(x => x.name === sel.value);
+  if (!item) return;
+  const rng = document.getElementById(tipo === "sink" ? "rngVolSink" : "rngVolSource");
+  const lbl = document.getElementById(tipo === "sink" ? "lblVolSink" : "lblVolSource");
+  rng.value = item.volume;
+  lbl.innerText = item.volume + "%";
+}
+
+async function aplicarAudio(tipo) {
+  const sel = document.getElementById(tipo === "sink" ? "selAudioSink" : "selAudioSource");
+  const rng = document.getElementById(tipo === "sink" ? "rngVolSink" : "rngVolSource");
+  if (!sel.value) return alert("Nenhum dispositivo selecionado.");
+
+  const res = await fetch("/api/admin/audio_aplicar", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      senha: senhaAtual,
+      tipo,
+      nome: sel.value,
+      volume: parseInt(rng.value)
+    })
+  });
+  const resp = await res.json();
+  if (res.ok) {
+    alert(tipo === "sink" ? "Saída de áudio e volume aplicados!" : "Microfone e sensibilidade aplicados!");
+    carregarAudio();
+  } else {
+    alert(resp.erro || "Erro ao aplicar áudio.");
+  }
 }
 
 async function carregarTudo(atualizarInputs = false) {
@@ -350,9 +496,12 @@ async function carregarTudo(atualizarInputs = false) {
   const fila = dados.fila || [];
   filaAdminEl.innerHTML = fila.length > 0
     ? fila.map((f, idx) => `
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 0; border-bottom:1px solid #333;">
-          <span>${idx + 1}. ${f.codigo} - ${f.nome} (${f.modo})</span>
-          <button class="del-lote" style="width:auto; padding:4px 8px; margin:0; font-size:12px;" onclick="comandoPlayer('remover_fila', ${idx})">✖</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:6px 0; border-bottom:1px solid #333;">
+          <span style="flex:1;">${idx + 1}. ${f.codigo} - ${f.nome} (${f.modo})</span>
+          <div class="item-acoes">
+            ${idx > 0 ? `<button class="sec mini" title="Subir para o topo" onclick="comandoPlayer('mover_fila_topo', ${idx})">⬆️</button>` : ''}
+            <button class="del-lote mini" title="Remover da fila" onclick="comandoPlayer('remover_fila', ${idx})">✖</button>
+          </div>
         </div>`).join("")
     : "<span style='opacity:0.5'>Fila vazia (tocando Auto-DJ se ativado)</span>";
 
@@ -362,6 +511,8 @@ async function carregarTudo(atualizarInputs = false) {
     `Auto-DJ Aleatório no Jukebox: ${dados.config.auto_dj_jukebox ? "SIM" : "NÃO"}`;
   document.getElementById("btnCorteDj").innerText =
     `Cortar Auto-DJ quando cliente pedir: ${dados.config.interromper_auto_dj ? "SIM" : "NÃO (Espera acabar)"}`;
+  document.getElementById("btnNormVol").innerText =
+    `Normalizar volume ao baixar (loudnorm): ${dados.config.normalizar_volume ? "SIM" : "NÃO"}`;
 
   if (atualizarInputs) {
     document.getElementById("inputTimeout").value = dados.config.timeout_download || 180;
@@ -382,6 +533,7 @@ async function carregarTudo(atualizarInputs = false) {
     document.getElementById("lblOpacidade").innerText = Math.round(op * 100) + "%";
 
     renderizarControles(dados.config);
+    carregarAudio();
   }
 
   const prev = document.getElementById("previewBg");
@@ -468,9 +620,43 @@ function renderizarLista(elId, modo, itens) {
           <strong>${item.codigo}</strong> - ${item.nome}
           ${formatarTagStatus(item.status)}
         </div>
+        <div class="item-acoes">
+          <button class="sec mini" title="Trocar Autor ↔ Título" onclick="inverterAutorTitulo('${modo}', '${item.codigo}')">⇄</button>
+          <button class="warn mini" title="Renomear" onclick="renomearMusica('${modo}', '${item.codigo}')">✏️</button>
+        </div>
       </div>`;
   }).join("") || "<p style='opacity:0.6'>Vazio</p>";
   atualizarBotaoExcluir(modo);
+}
+
+async function inverterAutorTitulo(modo, codigo) {
+  const item = (catalogoCache[modo] || []).find(i => i.codigo === codigo);
+  if (!item) return;
+  const partes = item.nome.split(" - ");
+  if (partes.length < 2) {
+    alert("Este título não possui ' - ' separando Autor e Música. Use o botão ✏️ para renomear.");
+    return;
+  }
+  const novoNome = `${partes.slice(1).join(" - ").trim()} - ${partes[0].trim()}`;
+  const res = await fetch("/api/admin/editar_item", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, modo, codigo, nome: novoNome})
+  });
+  if (res.ok) carregarTudo(false);
+}
+
+async function renomearMusica(modo, codigo) {
+  const item = (catalogoCache[modo] || []).find(i => i.codigo === codigo);
+  if (!item) return;
+  const novoNome = prompt("Digite o novo nome (use 'Autor - Título'):", item.nome);
+  if (!novoNome || !novoNome.trim()) return;
+  const res = await fetch("/api/admin/editar_item", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, modo, codigo, nome: novoNome.trim()})
+  });
+  if (res.ok) carregarTudo(false);
 }
 
 function toggleSelecao(modo, codigo, marcado) {
@@ -536,9 +722,7 @@ async function salvarLayout() {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({senha: senhaAtual, configs})
   });
-  if (res.ok) {
-    alert("Ajustes de tela salvos e aplicados!");
-  }
+  if (res.ok) alert("Ajustes de tela salvos e aplicados!");
 }
 
 async function salvarTimeout() {
@@ -550,6 +734,27 @@ async function salvarTimeout() {
     body: JSON.stringify({chave: "timeout_download", valor})
   });
   alert(`Tempo limite salvo: ${valor} segundos!`);
+}
+
+async function alterarSenha() {
+  const nova = document.getElementById("inputNovaSenha").value.trim();
+  const conf = document.getElementById("inputNovaSenhaConf").value.trim();
+  if (nova.length < 4) return alert("A nova senha deve ter pelo menos 4 caracteres.");
+  if (nova !== conf) return alert("As senhas não coincidem.");
+  const res = await fetch("/api/admin/alterar_senha", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({senha: senhaAtual, nova_senha: nova})
+  });
+  const resp = await res.json();
+  if (res.ok) {
+    senhaAtual = nova;
+    document.getElementById("inputNovaSenha").value = "";
+    document.getElementById("inputNovaSenhaConf").value = "";
+    alert("Senha alterada com sucesso!");
+  } else {
+    alert(resp.erro || "Erro ao alterar senha.");
+  }
 }
 
 async function enviarBg() {
@@ -610,7 +815,7 @@ async function adicionarMusica() {
     const resp = await res.json();
     if (res.ok) {
       const msgIgn = resp.ignorados ? ` (${resp.ignorados} duplicada(s) ignorada(s))` : "";
-      alert(`${resp.quantidade} música(s) adicionada(s) como PENDENTE!`);
+      alert(`${resp.quantidade} música(s) adicionada(s) como PENDENTE!${msgIgn}`);
       document.getElementById("addNome").value = "";
       document.getElementById("addUrl").value = "";
       carregarTudo(false);

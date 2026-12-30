@@ -4,6 +4,7 @@ import json
 import time
 import queue
 import random
+import shutil
 import threading
 import subprocess
 from flask import Flask, render_template, request, jsonify, send_from_directory
@@ -12,7 +13,7 @@ from werkzeug.utils import secure_filename
 app = Flask(__name__)
 
 # ================= CONFIGURAÇÕES DO SISTEMA =================
-SENHA_ADMIN = "1977"
+SENHA_PADRAO_ADMIN = "1977"
 
 BASE_DIR = os.path.expanduser("~/orelhao")
 MIDIAS_DIR_PADRAO = os.path.join(BASE_DIR, "midias")
@@ -21,10 +22,13 @@ CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 os.makedirs(MIDIAS_DIR_PADRAO, exist_ok=True)
 
 CONFIG_PADRAO = {
+    "senha_admin": SENHA_PADRAO_ADMIN,
     "interromper_ao_trocar_modo": False,
     "auto_dj_jukebox": True,
     "interromper_auto_dj": False,
     "timeout_download": 180,
+    "normalizar_volume": False,     # Aplica loudnorm via ffmpeg ao baixar
+    "modo_gancho": "alternar",      # 'alternar' (clique) ou 'segurar' (hold)
     "bg_image": "",
     "ordem_padrao": "codigo",       # 'codigo', 'az_artista', 'az_musica'
     "itens_por_pagina": 10,         # Quantidade de músicas visíveis no catálogo por página
@@ -81,6 +85,14 @@ def salvar_config(cfg):
         json.dump(cfg, f, indent=2, ensure_ascii=False)
 
 CONFIG = carregar_config()
+
+def verificar_senha(senha):
+    return str(senha or "") == str(CONFIG.get("senha_admin", SENHA_PADRAO_ADMIN))
+
+def obter_config_publica():
+    cfg_pub = dict(CONFIG)
+    cfg_pub.pop("senha_admin", None)
+    return cfg_pub
 
 def obter_pasta_midias():
     pasta = CONFIG.get("pasta_midias") or MIDIAS_DIR_PADRAO
@@ -173,6 +185,29 @@ def monitor_timeout_baixando():
             if alterado:
                 salvar_catalogo(cat)
 
+def normalizar_video_ffmpeg(caminho_entrada, timeout_atual):
+    caminho_temp = caminho_entrada + ".norm.mp4"
+    cmd_norm = [
+        "ffmpeg", "-y", "-i", caminho_entrada,
+        "-c:v", "copy",
+        "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+        "-c:a", "aac", "-b:a", "192k",
+        caminho_temp
+    ]
+    try:
+        res = subprocess.run(cmd_norm, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout_atual)
+        if res.returncode == 0 and os.path.exists(caminho_temp):
+            shutil.move(caminho_temp, caminho_entrada)
+            return True
+    except Exception:
+        pass
+    if os.path.exists(caminho_temp):
+        try:
+            os.remove(caminho_temp)
+        except Exception:
+            pass
+    return False
+
 def worker_downloads():
     while True:
         modo, codigo, url = FILA_DOWNLOADS.get()
@@ -194,6 +229,7 @@ def worker_downloads():
             salvar_catalogo(cat)
             timeout_atual = int(CONFIG.get("timeout_download", 180))
             pasta_destino = obter_pasta_midias()
+            normalizar = bool(CONFIG.get("normalizar_volume", False))
 
         prefixo = f"{modo}_{codigo}"
         nome_arquivo = f"{prefixo}.mp4"
@@ -212,9 +248,13 @@ def worker_downloads():
         try:
             res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout_atual)
             if res.returncode == 0 and os.path.exists(caminho_saida):
+                if normalizar:
+                    normalizar_video_ffmpeg(caminho_saida, timeout_atual)
                 sucesso = True
-        except Exception:
-            pass
+            else:
+                print(f"[ERRO DOWNLOAD] {codigo} - {res.stderr.decode('utf-8', errors='ignore')}")
+        except Exception as e:
+            print(f"[EXCECAO DOWNLOAD] {codigo} - {e}")
 
         with LOCK:
             if sucesso:
@@ -230,6 +270,50 @@ def worker_downloads():
                 remover_itens_catalogo(modo, [codigo])
 
         FILA_DOWNLOADS.task_done()
+
+def listar_dispositivos_audio(tipo):
+    dispositivos = []
+    padrao = ""
+    try:
+        res_def = subprocess.run(
+            ["pactl", f"get-default-{'sink' if tipo == 'sinks' else 'source'}"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5
+        )
+        if res_def.returncode == 0:
+            padrao = res_def.stdout.strip()
+
+        res = subprocess.run(
+            ["pactl", "list", tipo],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5
+        )
+        if res.returncode != 0:
+            return dispositivos, padrao
+
+        atual = {}
+        for linha in res.stdout.splitlines():
+            txt = linha.strip()
+            if txt.startswith("Name:"):
+                if atual.get("name"):
+                    if not (tipo == "sources" and ".monitor" in atual["name"]):
+                        dispositivos.append(atual)
+                atual = {"name": txt.split("Name:", 1)[1].strip(), "description": "", "volume": 100, "mute": False}
+            elif txt.startswith("Description:") and atual:
+                atual["description"] = txt.split("Description:", 1)[1].strip()
+            elif txt.startswith("Mute:") and atual:
+                atual["mute"] = "yes" in txt.lower()
+            elif txt.startswith("Volume:") and atual and "%" in txt:
+                try:
+                    parte_pct = txt.split("%", 1)[0].split("/")[-1].strip()
+                    atual["volume"] = int(parte_pct)
+                except Exception:
+                    pass
+
+        if atual.get("name"):
+            if not (tipo == "sources" and ".monitor" in atual["name"]):
+                dispositivos.append(atual)
+    except Exception:
+        pass
+    return dispositivos, padrao
 
 inicializar_fila_e_limpar_travados()
 threading.Thread(target=worker_downloads, daemon=True).start()
@@ -264,6 +348,21 @@ def avancar_proxima_midia():
             sorteada["play_id"] = PLAY_SEQ
             MIDIA_ATUAL = sorteada
 
+def aplicar_mudanca_modo(novo_modo):
+    global MODO_ATUAL, MODO_PENDENTE
+    if CONFIG["interromper_ao_trocar_modo"] or MIDIA_ATUAL is None:
+        MODO_ATUAL = novo_modo
+        MODO_PENDENTE = None
+        avancar_proxima_midia()
+        return f"Modo alterado para {novo_modo.upper()}!"
+    else:
+        if novo_modo == MODO_ATUAL:
+            MODO_PENDENTE = None
+            return f"Transição cancelada. Mantendo {MODO_ATUAL.upper()}."
+        else:
+            MODO_PENDENTE = novo_modo
+            return f"Aguardando vídeo acabar para mudar para {novo_modo.upper()}..."
+
 @app.route("/")
 def index():
     return render_template("index.html")
@@ -289,7 +388,7 @@ def estado():
             "midia_atual": MIDIA_ATUAL,
             "pausado": PAUSADO,
             "fila": [f"{x['codigo']} - {x['nome']} ({x['modo']})" for x in FILA],
-            "config": CONFIG
+            "config": obter_config_publica()
         })
 
 @app.route("/midia_finalizada", methods=["POST"])
@@ -300,36 +399,38 @@ def midia_finalizada():
 
 @app.route("/alternar_gancho", methods=["POST"])
 def alternar_gancho():
-    global MODO_ATUAL, MODO_PENDENTE, MIDIA_ATUAL
     with LOCK:
         modo_base = MODO_PENDENTE if MODO_PENDENTE else MODO_ATUAL
         novo_modo = "karaoke" if modo_base == "jukebox" else "jukebox"
+        msg = aplicar_mudanca_modo(novo_modo)
+        return jsonify({"mensagem": msg})
 
-        if CONFIG["interromper_ao_trocar_modo"] or MIDIA_ATUAL is None:
-            MODO_ATUAL = novo_modo
-            MODO_PENDENTE = None
-            avancar_proxima_midia()
-            msg = f"Modo alterado para {novo_modo.upper()}!"
-        else:
-            if novo_modo == MODO_ATUAL:
-                MODO_PENDENTE = None
-                msg = f"Transição cancelada. Mantendo {MODO_ATUAL.upper()}."
-            else:
-                MODO_PENDENTE = novo_modo
-                msg = f"Aguardando vídeo acabar para mudar para {novo_modo.upper()}..."
-
+@app.route("/definir_modo", methods=["POST"])
+def definir_modo():
+    novo_modo = (request.json or {}).get("modo", "")
+    if novo_modo not in ["jukebox", "karaoke"]:
+        return jsonify({"erro": "Modo inválido"}), 400
+    with LOCK:
+        if MODO_ATUAL == novo_modo and MODO_PENDENTE is None:
+            return jsonify({"mensagem": f"Modo {novo_modo.upper()} já ativo."})
+        msg = aplicar_mudanca_modo(novo_modo)
         return jsonify({"mensagem": msg})
 
 @app.route("/tocar", methods=["POST"])
 def tocar():
     global MIDIA_ATUAL, PAUSADO, PLAY_SEQ
-    codigo = request.json.get("codigo", "").strip().zfill(3)
+    codigo_bruto = str(request.json.get("codigo", "")).strip()
+    if not codigo_bruto.isdigit():
+        return jsonify({"status": "erro", "mensagem": "Digite um código numérico válido"})
+    codigo_num = int(codigo_bruto)
+
     with LOCK:
         modo_alvo = MODO_PENDENTE if MODO_PENDENTE else MODO_ATUAL
         cat = [x for x in carregar_catalogo().get(modo_alvo, []) if x.get("status") == "pronto"]
 
         for item in cat:
-            if item["codigo"] == codigo:
+            cod_item = str(item.get("codigo", "")).strip()
+            if cod_item.isdigit() and int(cod_item) == codigo_num:
                 pedido = dict(item)
                 pedido["modo"] = modo_alvo
                 tocando_auto_dj = MIDIA_ATUAL and "[Auto-DJ]" in MIDIA_ATUAL["nome"]
@@ -359,7 +460,7 @@ def toggle_config():
     chave = dados.get("chave")
     valor = dados.get("valor")
     with LOCK:
-        if chave in CONFIG:
+        if chave in CONFIG and chave != "senha_admin":
             if valor is not None:
                 CONFIG[chave] = valor
             else:
@@ -369,20 +470,20 @@ def toggle_config():
             if chave == "auto_dj_jukebox" and not CONFIG[chave]:
                 if MIDIA_ATUAL and "[Auto-DJ]" in MIDIA_ATUAL["nome"]:
                     MIDIA_ATUAL = None
-        return jsonify({"config": CONFIG})
+        return jsonify({"config": obter_config_publica()})
 
 @app.route("/salvar_configs_lote", methods=["POST"])
 def salvar_configs_lote():
     dados = request.json
-    if dados.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(dados.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
     novas = dados.get("configs", {})
     with LOCK:
         for k, v in novas.items():
-            if k in CONFIG:
+            if k in CONFIG and k != "senha_admin":
                 CONFIG[k] = v
         salvar_config(CONFIG)
-    return jsonify({"status": "ok", "config": CONFIG})
+    return jsonify({"status": "ok", "config": obter_config_publica()})
 
 @app.route("/admin")
 def admin_page():
@@ -390,23 +491,36 @@ def admin_page():
 
 @app.route("/api/admin/dados", methods=["POST"])
 def admin_dados():
-    if request.json.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(request.json.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
     with LOCK:
         return jsonify({
             "catalogo": carregar_catalogo(),
-            "config": CONFIG,
+            "config": obter_config_publica(),
             "midia_atual": MIDIA_ATUAL,
             "pausado": PAUSADO,
             "modo_atual": MODO_ATUAL,
             "fila": [{"codigo": x["codigo"], "nome": x["nome"], "modo": x["modo"]} for x in FILA]
         })
 
+@app.route("/api/admin/alterar_senha", methods=["POST"])
+def admin_alterar_senha():
+    dados = request.json
+    if not verificar_senha(dados.get("senha")):
+        return jsonify({"erro": "Senha atual incorreta"}), 401
+    nova_senha = (dados.get("nova_senha") or "").strip()
+    if len(nova_senha) < 4:
+        return jsonify({"erro": "A nova senha deve ter pelo menos 4 caracteres."}), 400
+    with LOCK:
+        CONFIG["senha_admin"] = nova_senha
+        salvar_config(CONFIG)
+    return jsonify({"status": "ok"})
+
 @app.route("/api/admin/player", methods=["POST"])
 def admin_player():
     global PAUSADO, MIDIA_ATUAL
     dados = request.json
-    if dados.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(dados.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
 
     acao = dados.get("acao")
@@ -423,15 +537,45 @@ def admin_player():
             idx = dados.get("indice")
             if isinstance(idx, int) and 0 <= idx < len(FILA):
                 FILA.pop(idx)
+        elif acao == "mover_fila_topo":
+            idx = dados.get("indice")
+            if isinstance(idx, int) and 0 < idx < len(FILA):
+                item = FILA.pop(idx)
+                FILA.insert(0, item)
         elif acao == "limpar_fila":
             FILA.clear()
 
     return jsonify({"status": "ok", "pausado": PAUSADO, "midia_atual": MIDIA_ATUAL})
 
+@app.route("/api/admin/editar_item", methods=["POST"])
+def admin_editar_item():
+    dados = request.json
+    if not verificar_senha(dados.get("senha")):
+        return jsonify({"erro": "Senha incorreta"}), 401
+
+    modo = dados.get("modo")
+    codigo = (dados.get("codigo") or "").strip()
+    novo_nome = (dados.get("nome") or "").strip()
+    if modo not in ["jukebox", "karaoke"] or not codigo or not novo_nome:
+        return jsonify({"erro": "Dados inválidos."}), 400
+
+    with LOCK:
+        cat = carregar_catalogo()
+        encontrado = False
+        for item in cat.get(modo, []):
+            if item["codigo"] == codigo:
+                item["nome"] = novo_nome
+                encontrado = True
+                break
+        if not encontrado:
+            return jsonify({"erro": "Música não encontrada."}), 404
+        salvar_catalogo(cat)
+    return jsonify({"status": "ok", "nome": novo_nome})
+
 @app.route("/api/admin/salvar_pasta_midias", methods=["POST"])
 def admin_salvar_pasta_midias():
     dados = request.json
-    if dados.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(dados.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
 
     nova_pasta = os.path.expanduser((dados.get("pasta_midias") or "").strip())
@@ -456,7 +600,7 @@ def admin_salvar_pasta_midias():
 @app.route("/api/admin/adicionar", methods=["POST"])
 def admin_adicionar():
     dados = request.json
-    if dados.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(dados.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
 
     modo = dados.get("modo")
@@ -509,6 +653,7 @@ def admin_adicionar():
                 ignorados += 1
                 continue
 
+            # Prioriza o menor código vago (ex: músicas deletadas)
             novo_num = 1
             while novo_num in codigos_usados:
                 novo_num += 1
@@ -527,7 +672,7 @@ def admin_adicionar():
             adicionados.append(novo_codigo)
             FILA_DOWNLOADS.put((modo, novo_codigo, vid_url))
 
-        cat[modo] = sorted(lista, key=lambda x: x["codigo"])
+        cat[modo] = sorted(lista, key=lambda x: int(x["codigo"]) if str(x["codigo"]).isdigit() else 0)
         salvar_catalogo(cat)
 
     return jsonify({
@@ -536,10 +681,11 @@ def admin_adicionar():
         "ignorados": ignorados,
         "codigos": adicionados
     })
+
 @app.route("/api/admin/remover_lote", methods=["POST"])
 def admin_remover_lote():
     dados = request.json
-    if dados.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(dados.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
 
     modo = dados.get("modo")
@@ -553,7 +699,7 @@ def admin_remover_lote():
 @app.route("/api/admin/remover_pendentes", methods=["POST"])
 def admin_remover_pendentes():
     dados = request.json
-    if dados.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(dados.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
 
     with LOCK:
@@ -569,8 +715,7 @@ def admin_remover_pendentes():
 
 @app.route("/api/admin/upload_bg", methods=["POST"])
 def admin_upload_bg():
-    senha = request.form.get("senha")
-    if senha != SENHA_ADMIN:
+    if not verificar_senha(request.form.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
 
     arquivo = request.files.get("imagem")
@@ -593,17 +738,56 @@ def admin_upload_bg():
 
 @app.route("/api/admin/remover_bg", methods=["POST"])
 def admin_remover_bg():
-    if request.json.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(request.json.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
     with LOCK:
         limpar_arquivos_residuais("custom_bg_")
         CONFIG["bg_image"] = ""
         salvar_config(CONFIG)
     return jsonify({"status": "ok"})
+
+@app.route("/api/admin/audio_listar", methods=["POST"])
+def admin_audio_listar():
+    if not verificar_senha(request.json.get("senha")):
+        return jsonify({"erro": "Senha incorreta"}), 401
+    sinks, sink_padrao = listar_dispositivos_audio("sinks")
+    sources, source_padrao = listar_dispositivos_audio("sources")
+    return jsonify({
+        "sinks": sinks,
+        "sink_padrao": sink_padrao,
+        "sources": sources,
+        "source_padrao": source_padrao
+    })
+
+@app.route("/api/admin/audio_aplicar", methods=["POST"])
+def admin_audio_aplicar():
+    dados = request.json
+    if not verificar_senha(dados.get("senha")):
+        return jsonify({"erro": "Senha incorreta"}), 401
+
+    tipo = dados.get("tipo")
+    nome = (dados.get("nome") or "").strip()
+    volume = dados.get("volume")
+    mute = dados.get("mute")
+
+    if tipo not in ["sink", "source"] or not nome:
+        return jsonify({"erro": "Parâmetros inválidos."}), 400
+
+    try:
+        subprocess.run(["pactl", f"set-default-{tipo}", nome], check=True, timeout=5)
+        if volume is not None:
+            vol_int = max(0, min(150, int(volume)))
+            subprocess.run(["pactl", f"set-{tipo}-volume", nome, f"{vol_int}%"], check=True, timeout=5)
+        if mute is not None:
+            subprocess.run(["pactl", f"set-{tipo}-mute", nome, "1" if mute else "0"], check=True, timeout=5)
+        return jsonify({"status": "ok"})
+    except Exception as e:
+        return jsonify({"erro": f"Falha ao aplicar áudio: {e}"}), 400
+
 @app.route("/api/admin/iniciar_captura_remota", methods=["POST"])
 def admin_iniciar_captura_remota():
     dados = request.json
-    if dados.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(dados.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
     with LOCK:
         CAPTURA_TECLA["acao"] = dados.get("acao")
@@ -613,7 +797,7 @@ def admin_iniciar_captura_remota():
 
 @app.route("/api/admin/status_captura_remota", methods=["POST"])
 def admin_status_captura_remota():
-    if request.json.get("senha") != SENHA_ADMIN:
+    if not verificar_senha(request.json.get("senha")):
         return jsonify({"erro": "Senha incorreta"}), 401
     with LOCK:
         return jsonify(CAPTURA_TECLA)

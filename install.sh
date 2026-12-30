@@ -5,27 +5,28 @@ echo "=================================================="
 echo "🎸 INSTALADOR UNIVERSAL - ORELHÃO ROCK JUKEBOX"
 echo "=================================================="
 
-# Ajuste o link abaixo caso o nome do seu repositório seja diferente
-REPO_URL="${REPO_URL:-https://github.com/samuelfar/Jukebox.git}"
+# Repositório no GitHub (ajuste se mudar o nome)
+REPO_URL="${REPO_URL:-https://github.com/samuelfar/Junkebox.git}"
 PASTA_PROJETO="$HOME/orelhao"
 USUARIO_ATUAL="$(whoami)"
+USER_UID="$(id -u)"
 
-# 1. Atualiza o sistema e instala dependências básicas
+# 1. Atualiza o sistema e instala dependências básicas (incluindo pactl/pulseaudio)
 echo "[1/6] Atualizando o sistema e instalando dependências..."
 if command -v apt-get &> /dev/null; then
     sudo apt-get update && sudo apt-get upgrade -y
-    sudo apt-get install -y git python3 python3-venv python3-pip ffmpeg unclutter curl unzip
+    sudo apt-get install -y git python3 python3-venv python3-pip ffmpeg unclutter curl unzip pulseaudio-utils
 elif command -v dnf &> /dev/null; then
     sudo dnf upgrade --refresh -y
-    sudo dnf install -y git python3 python3-pip ffmpeg unclutter curl unzip
+    sudo dnf install -y git python3 python3-pip ffmpeg unclutter curl unzip pulseaudio-utils
 elif command -v pacman &> /dev/null; then
-    sudo pacman -Syu --noconfirm git python python-pip ffmpeg unclutter curl unzip
+    sudo pacman -Syu --noconfirm git python python-pip ffmpeg unclutter curl unzip libpulse
 elif command -v zypper &> /dev/null; then
     sudo zypper --non-interactive refresh && sudo zypper --non-interactive update
-    sudo zypper --non-interactive install git python3 python3-pip ffmpeg unclutter curl unzip
+    sudo zypper --non-interactive install git python3 python3-pip ffmpeg unclutter curl unzip pulseaudio-utils
 else
     echo "⚠️ Gerenciador de pacotes não reconhecido automaticamente."
-    echo "Certifique-se de atualizar o sistema e ter: git, python3, pip, venv, ffmpeg, unclutter, curl, unzip, deno e chromium/chrome."
+    echo "Certifique-se de atualizar o sistema e ter: git, python3, pip, venv, ffmpeg, unclutter, curl, unzip, pactl (pulseaudio-utils/libpulse), deno e chromium/chrome."
 fi
 
 # 1.1 Garante runtime JavaScript (Deno) para o yt-dlp baixar do YouTube sem erro 403
@@ -83,7 +84,7 @@ python3 -m venv "$PASTA_PROJETO/venv"
 "$PASTA_PROJETO/venv/bin/pip" install --upgrade pip
 "$PASTA_PROJETO/venv/bin/pip" install --upgrade flask yt-dlp
 
-# 4. Configura o serviço automático no Systemd
+# 4. Configura o serviço automático no Systemd (com XDG_RUNTIME_DIR para o pactl)
 echo "[4/6] Configurando serviço automático no Systemd..."
 sudo tee /etc/systemd/system/orelhao.service > /dev/null << SERVICE_EOF
 [Unit]
@@ -94,6 +95,7 @@ After=network.target
 User=$USUARIO_ATUAL
 WorkingDirectory=$PASTA_PROJETO
 Environment="PATH=$PASTA_PROJETO/venv/bin:$HOME/.deno/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="XDG_RUNTIME_DIR=/run/user/$USER_UID"
 ExecStart=$PASTA_PROJETO/venv/bin/python $PASTA_PROJETO/app.py
 Restart=always
 RestartSec=3
@@ -106,7 +108,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable orelhao.service
 sudo systemctl restart orelhao.service
 
-# 5. Configura o Modo Quiosque no boot
+# 5. Configura o Modo Quiosque no boot (com autoplay e sem pedir Keyring)
 echo "[5/6] Configurando Modo Quiosque (Fullscreen) no Boot..."
 mkdir -p "$HOME/.config/autostart"
 
@@ -123,7 +125,7 @@ if [ -n "$NAVEGADOR" ]; then
 [Desktop Entry]
 Type=Application
 Name=Orelhao Kiosk
-Exec=bash -c "sleep 4 && unclutter -idle 2 & $NAVEGADOR --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required http://localhost:5000"
+Exec=bash -c "sleep 4 && unclutter -idle 2 & $NAVEGADOR --kiosk --noerrdialogs --disable-infobars --password-store=basic --autoplay-policy=no-user-gesture-required --disable-features=PreloadMediaEngagementData,MediaEngagementBypassAutoplayPolicies http://localhost:5000"
 X-GNOME-Autostart-enabled=true
 DESKTOP_EOF
 else
@@ -132,11 +134,8 @@ fi
 
 IP_LOCAL=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo "=================================================="
-echo "✅ INSTALAÇÃO CONCLUÍDA COM SUCESSO!"
+echo "✅ INSTALAÇÃO / ATUALIZAÇÃO CONCLUÍDA!"
 echo "=================================================="
 echo "📺 Tela Principal : http://localhost:5000"
 echo "📱 Painel Admin   : http://${IP_LOCAL:-SEU_IP}:5000/admin"
-echo "🔑 PIN Admin      : 1977"
-echo ""
-echo "Reinicie o computador para testar o modo quiosque!"
 echo "=================================================="
