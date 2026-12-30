@@ -108,6 +108,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable orelhao.service
 sudo systemctl restart orelhao.service
 
+# Configura permissão sem senha para desligar e reiniciar pelo painel/teclado
+echo "Configurando permissão de energia (desligar/reiniciar)..."
+echo "$USUARIO_ATUAL ALL=(ALL) NOPASSWD: /sbin/poweroff, /sbin/reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot" | sudo tee /etc/sudoers.d/orelhao-power > /dev/null
+sudo chmod 0440 /etc/sudoers.d/orelhao-power
+
 # 5. Configura o Modo Quiosque no boot (com autoplay e sem pedir Keyring)
 echo "[5/6] Configurando Modo Quiosque (Fullscreen) no Boot..."
 mkdir -p "$HOME/.config/autostart"
