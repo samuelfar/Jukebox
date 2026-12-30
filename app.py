@@ -60,7 +60,7 @@ CONFIG_PADRAO = {
     },
     "nomes_botoes": {
         "desligar": "PWR",
-        "reiniciar": "RST"
+        "reiniciar": "RST",
         "pagina_prox": "↓",
         "pagina_ant": "↑",
         "ordem": "F2",
