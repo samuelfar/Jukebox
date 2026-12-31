@@ -279,6 +279,23 @@ def worker_downloads():
 
         FILA_DOWNLOADS.task_done()
 
+def _escolher_descricao_audio(item, nome):
+    desc = item.get("description")
+    if desc and str(desc).strip().lower() not in ["", "null", "(null)", "none"]:
+        return str(desc).strip()
+    props = item.get("properties") or {}
+    for chave in ["node.description", "device.description", "node.nick", "device.product.name"]:
+        val = props.get(chave)
+        if val and str(val).strip().lower() not in ["", "null", "(null)", "none"]:
+            return str(val).strip()
+    if "hdmi" in nome.lower():
+        return "Saída HDMI"
+    if "analog" in nome.lower():
+        return "Som Interno / P2 (Analógico)"
+    if "usb" in nome.lower():
+        return "Áudio USB"
+    return nome
+
 def listar_dispositivos_audio(tipo):
     """tipo: 'sinks' (saídas) ou 'sources' (entradas/mic)"""
     dispositivos = []
@@ -293,7 +310,6 @@ def listar_dispositivos_audio(tipo):
         if res_def.returncode == 0:
             padrao = res_def.stdout.strip()
 
-        # 1. Tenta via JSON nativo (funciona em PipeWire/PulseAudio recentes, independente do idioma)
         res_json = subprocess.run(
             ["pactl", "-f", "json", "list", tipo],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5, env=env_en
@@ -302,9 +318,7 @@ def listar_dispositivos_audio(tipo):
             dados = json.loads(res_json.stdout)
             for item in dados:
                 nome = item.get("name", "")
-                if not nome:
-                    continue
-                if tipo == "sources" and ".monitor" in nome:
+                if not nome or (tipo == "sources" and ".monitor" in nome):
                     continue
                 vol_pct = 100
                 vol_obj = item.get("volume") or {}
@@ -315,11 +329,14 @@ def listar_dispositivos_audio(tipo):
                         vol_pct = int(pct_str)
                 dispositivos.append({
                     "name": nome,
-                    "description": item.get("description") or nome,
+                    "description": _escolher_descricao_audio(item, nome),
                     "volume": vol_pct,
                     "mute": bool(item.get("mute", False))
                 })
             return dispositivos, padrao
+    except Exception as e:
+        print(f"[ERRO AUDIO] {e}")
+    return dispositivos, padrao
 
         # 2. Fallback em texto com LC_ALL=C (sempre em inglês)
         res = subprocess.run(
@@ -813,13 +830,30 @@ def admin_audio_aplicar():
     if tipo not in ["sink", "source"] or not nome:
         return jsonify({"erro": "Parâmetros inválidos."}), 400
 
+    env_en = dict(os.environ, LC_ALL="C", LANG="C")
     try:
-        subprocess.run(["pactl", f"set-default-{tipo}", nome], check=True, timeout=5)
+        subprocess.run(["pactl", f"set-default-{tipo}", nome], check=True, timeout=5, env=env_en)
+
+        # Move imediatamente o áudio que já está tocando (ex: Chromium) para a nova saída
+        if tipo == "sink":
+            res_inputs = subprocess.run(
+                ["pactl", "list", "short", "sink-inputs"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5, env=env_en
+            )
+            if res_inputs.returncode == 0:
+                for linha in res_inputs.stdout.splitlines():
+                    partes = linha.split()
+                    if partes and partes[0].isdigit():
+                        subprocess.run(
+                            ["pactl", "move-sink-input", partes[0], nome],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5, env=env_en
+                        )
+
         if volume is not None:
             vol_int = max(0, min(150, int(volume)))
-            subprocess.run(["pactl", f"set-{tipo}-volume", nome, f"{vol_int}%"], check=True, timeout=5)
+            subprocess.run(["pactl", f"set-{tipo}-volume", nome, f"{vol_int}%"], check=True, timeout=5, env=env_en)
         if mute is not None:
-            subprocess.run(["pactl", f"set-{tipo}-mute", nome, "1" if mute else "0"], check=True, timeout=5)
+            subprocess.run(["pactl", f"set-{tipo}-mute", nome, "1" if mute else "0"], check=True, timeout=5, env=env_en)
         return jsonify({"status": "ok"})
     except Exception as e:
         return jsonify({"erro": f"Falha ao aplicar áudio: {e}"}), 400
