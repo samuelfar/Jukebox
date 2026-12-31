@@ -280,19 +280,51 @@ def worker_downloads():
         FILA_DOWNLOADS.task_done()
 
 def listar_dispositivos_audio(tipo):
+    """tipo: 'sinks' (saídas) ou 'sources' (entradas/mic)"""
     dispositivos = []
     padrao = ""
+    env_en = dict(os.environ, LC_ALL="C", LANG="C")
+
     try:
         res_def = subprocess.run(
             ["pactl", f"get-default-{'sink' if tipo == 'sinks' else 'source'}"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5, env=env_en
         )
         if res_def.returncode == 0:
             padrao = res_def.stdout.strip()
 
+        # 1. Tenta via JSON nativo (funciona em PipeWire/PulseAudio recentes, independente do idioma)
+        res_json = subprocess.run(
+            ["pactl", "-f", "json", "list", tipo],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5, env=env_en
+        )
+        if res_json.returncode == 0 and res_json.stdout.strip().startswith("["):
+            dados = json.loads(res_json.stdout)
+            for item in dados:
+                nome = item.get("name", "")
+                if not nome:
+                    continue
+                if tipo == "sources" and ".monitor" in nome:
+                    continue
+                vol_pct = 100
+                vol_obj = item.get("volume") or {}
+                if isinstance(vol_obj, dict) and vol_obj:
+                    primeiro_canal = next(iter(vol_obj.values()), {})
+                    pct_str = str(primeiro_canal.get("value_percent", "100%")).replace("%", "").strip()
+                    if pct_str.isdigit():
+                        vol_pct = int(pct_str)
+                dispositivos.append({
+                    "name": nome,
+                    "description": item.get("description") or nome,
+                    "volume": vol_pct,
+                    "mute": bool(item.get("mute", False))
+                })
+            return dispositivos, padrao
+
+        # 2. Fallback em texto com LC_ALL=C (sempre em inglês)
         res = subprocess.run(
             ["pactl", "list", tipo],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5, env=env_en
         )
         if res.returncode != 0:
             return dispositivos, padrao
@@ -319,8 +351,8 @@ def listar_dispositivos_audio(tipo):
         if atual.get("name"):
             if not (tipo == "sources" and ".monitor" in atual["name"]):
                 dispositivos.append(atual)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[ERRO AUDIO] {e}")
     return dispositivos, padrao
 
 inicializar_fila_e_limpar_travados()
