@@ -338,40 +338,6 @@ def listar_dispositivos_audio(tipo):
         print(f"[ERRO AUDIO] {e}")
     return dispositivos, padrao
 
-        # 2. Fallback em texto com LC_ALL=C (sempre em inglês)
-        res = subprocess.run(
-            ["pactl", "list", tipo],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5, env=env_en
-        )
-        if res.returncode != 0:
-            return dispositivos, padrao
-
-        atual = {}
-        for linha in res.stdout.splitlines():
-            txt = linha.strip()
-            if txt.startswith("Name:"):
-                if atual.get("name"):
-                    if not (tipo == "sources" and ".monitor" in atual["name"]):
-                        dispositivos.append(atual)
-                atual = {"name": txt.split("Name:", 1)[1].strip(), "description": "", "volume": 100, "mute": False}
-            elif txt.startswith("Description:") and atual:
-                atual["description"] = txt.split("Description:", 1)[1].strip()
-            elif txt.startswith("Mute:") and atual:
-                atual["mute"] = "yes" in txt.lower()
-            elif txt.startswith("Volume:") and atual and "%" in txt:
-                try:
-                    parte_pct = txt.split("%", 1)[0].split("/")[-1].strip()
-                    atual["volume"] = int(parte_pct)
-                except Exception:
-                    pass
-
-        if atual.get("name"):
-            if not (tipo == "sources" and ".monitor" in atual["name"]):
-                dispositivos.append(atual)
-    except Exception as e:
-        print(f"[ERRO AUDIO] {e}")
-    return dispositivos, padrao
-
 inicializar_fila_e_limpar_travados()
 threading.Thread(target=worker_downloads, daemon=True).start()
 threading.Thread(target=monitor_timeout_baixando, daemon=True).start()
